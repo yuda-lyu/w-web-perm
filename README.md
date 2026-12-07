@@ -8,8 +8,24 @@ A web service for permissions.
 [![npm download](https://img.shields.io/npm/dm/w-web-perm.svg)](https://npmjs.org/package/w-web-perm) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-web-perm.svg)](https://www.jsdelivr.com/package/npm/w-web-perm)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-web-perm/WWebPerm.html).
+## 定位
+管理使用者、群組、權限與標的並供外部系統查詢權限之網站服務
+
+## 何時用 / 不適用
+- 適用:多個系統要共用一份授權資料(使用者 → 權限群組 → 權限 → 標的之啟用規則),並由網頁後台維護
+- 適用:外部系統要以使用者權杖查本人權限(`src/perm.mjs`、`src/getPerm.mjs`),或以系統管理者等級之應用系統權杖查指定使用者之權限(Node.js 端 `src/getPermUserInfor.mjs`)
+- 適用:使用者、群組、權限、標的資料要由外部系統同步(`POST /syncAndReplaceTabs`,須系統管理者等級:送某一來源(`from`)之完整清單做差異同步,同來源未列於清單之列會刪除並連帶清除引用;後台建立之列與他來源之列不動)
+- 不適用:不提供登入頁、不簽發權杖,使用者身分由部署方提供之 `getUserByToken` 判定;單一登入與帳號管理請用 w-web-sso
+
+## API 一覽
+<!-- wpt:api:start files=../server/WWebPerm.mjs,getPerm.mjs,getPermUserInfor.mjs,perm.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WWebPerm | WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser, [opt], [opt.serverPort], [opt.webName], [opt.webDescription], [opt.webLogo], [opt.subfolder], [opt.urlRedirect], [opt.mappingBy], [opt.cascadeRename], [opt.lockExternalRows], [opt.logFd], [opt.logInterval], [opt.logNumKeep] | 權限伺服器 |
+| getPermUserInfor | url, tokenSelf, userIdTar, [opt], [opt.funConvertPerm] | 由外部應用(node端)查詢指定使用者之權限資訊 |
+
+<!-- wpt:api:end -->
 
 ## Installation
 
@@ -98,6 +114,41 @@ let instWWebPerm = WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, ver
 instWWebPerm.on('error', (err) => {
     console.log('error', getDiagBriefErr(err)) //只印錯誤類別(wsemi之getDiagBriefErr, 如{ errType: 'Error' }), 不印訊息與內容
 })
+```
+
+## 用法
+最小範例:於自己的專案根目錄存成 `.mjs` 並以 Node.js 執行。需另安裝資料庫轉接器 `npm i w-orm-lmdb`;前端檔由 `./node_modules/w-web-perm/dist` 供應,故須在專案根目錄執行。固定之示範權杖只供本機試跑,勿用於他人連得到的環境。全部選項見上方 Installation 之範例與 JSDoc。
+
+```js
+import WOrm from 'w-orm-lmdb/src/WOrmLmdb.mjs'
+import getDiagShape from 'wsemi/src/getDiagShape.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import WWebPerm from 'w-web-perm/dist/w-web-perm.umd.js'
+import getPermUserInfor from 'w-web-perm/src/getPermUserInfor.mjs'
+
+//使用者身分由部署方判定; 此例只認一個示範用之應用系統權杖
+let getUserByToken = async (token) => {
+    if (token === 'token-for-demo-app') {
+        return { id: 'app:demo', name: 'demo', email: 'demo@example.com', isAdmin: 'y', isApp: 'y' }
+    }
+    return {}
+}
+let verifyClientUser = (user, from) => true //可依入口名 from 收緊
+let verifyAppUser = (user, from) => true
+
+let inst = WWebPerm(WOrm, './db', 'wperm', getUserByToken, verifyClientUser, verifyAppUser, { serverPort: 11006 })
+inst.on('error', (err) => {
+    console.log('error', getDiagBriefErr(err)) //只印錯誤類別, 不印訊息與內容
+})
+await inst.ready()
+
+//外部系統查指定使用者之權限(資料庫尚無該使用者時回空權限, 不 reject); 診斷輸出只印形狀, 不印資料值
+let url = 'http://localhost:11006/api/getPermUserInfor?token={sysToken}&userId={userId}'
+let r = await getPermUserInfor(url, 'token-for-demo-app', 'id-for-someone')
+console.log(getDiagShape(r), getDiagShape(r.rules))
+//=> (keys: user,rules) (array, length=0)
+
+//伺服器持續服務; 停止時: await inst.stop()
 ```
 
 ## Security: caller identity
@@ -331,3 +382,6 @@ instWWebPerm.on('error', (err) => {
 - **Data channel is select-only (behavior change)**: only `<table>.select` of `targets`, `pemis`, `grups` and `users` is exposed (`methodsExec: ['select']`, and `authorizeExec` allows select only). Calling raw `insert`, `save`, `del` or `delAll` now returns `invalid func[<table>.<method>]`. Clients that wrote tables directly must call `updateTargets`, `updatePemis`, `updateGrups` or `updateUsers`, which apply the save lock, serialization, validation and whole-table diff.
 - **Write validation**: rows to be written are validated before anything is deleted or written. A string value that XSS cleaning would rewrite (for example `<` followed by a letter) is rejected with `htmlMarkupNotAllowed`; an id longer than 1978 UTF-8 bytes is rejected with `saveRowFieldInvalid` (admin lists) or `invalidRows` (`syncAndReplaceTabs`). Unexpected database write failures return `saveWriteFail`; the ORM messages are written to srLog only.
 - **Process-level errors**: w-serv-hapi 1.1.6 no longer registers `unhandledRejection` or `uncaughtException` handlers, and `WWebPerm` does not register them either; the deployment decides its own process policy.
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-web-perm/WWebPerm.html).

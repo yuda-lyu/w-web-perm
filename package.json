@@ -1,18 +1,19 @@
 {
   "name": "w-web-perm",
-  "version": "1.1.92",
+  "version": "1.1.93",
+  "description": "管理使用者、群組、權限與標的並供外部系統查詢權限之網站服務",
   "main": "dist/w-web-perm.umd.js",
   "dependencies": {
     "json5": "^2.2.3",
-    "w-aggrid-vue": "^2.1.72",
-    "w-component-vue": "^2.5.92",
-    "w-data-collector": "^1.0.100",
-    "w-echarts-vue": "^1.0.70",
-    "w-serv-hapi": "^1.1.71",
-    "w-serv-orm": "^1.1.79",
-    "w-syslog": "^1.0.91",
-    "w-ui-loginout": "^1.0.87",
-    "wsemi": "^1.9.106"
+    "w-aggrid-vue": "^2.1.73",
+    "w-component-vue": "^2.5.93",
+    "w-data-collector": "^1.0.101",
+    "w-echarts-vue": "^1.0.71",
+    "w-serv-hapi": "^1.1.72",
+    "w-serv-orm": "^1.1.80",
+    "w-syslog": "^1.0.92",
+    "w-ui-loginout": "^1.0.88",
+    "wsemi": "^1.9.107"
   },
   "devDependencies": {
     "@vue/cli-plugin-babel": "^5.0.8",
@@ -27,10 +28,10 @@
     "eslint-plugin-vue": "^9.10.0",
     "vue": "^2.7.16",
     "vuex": "^3.6.2",
-    "w-orm-lmdb": "^1.0.105",
-    "w-package-tools": "^1.1.36",
-    "w-package-tools-e2e": "^1.0.77",
-    "w-screenctl": "^1.0.88"
+    "w-orm-lmdb": "^1.0.106",
+    "w-package-tools": "^1.1.37",
+    "w-package-tools-e2e": "^1.0.78",
+    "w-screenctl": "^1.0.89"
   },
   "scripts": {
     "serve": "vue-cli-service serve",
@@ -64,7 +65,11 @@
   "keywords": [
     "web",
     "service",
-    "permission"
+    "permission",
+    "權限管理",
+    "使用者群組",
+    "rbac",
+    "access-control"
   ],
   "author": "yuda-lyu(semisphere)",
   "license": "MIT",
