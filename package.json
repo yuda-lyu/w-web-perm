@@ -1,18 +1,18 @@
 {
   "name": "w-web-perm",
-  "version": "1.1.100",
+  "version": "1.1.101",
   "description": "管理使用者、群組、權限與標的並供外部系統查詢權限之網站服務",
   "main": "dist/w-web-perm.umd.js",
   "dependencies": {
     "json5": "^2.2.3",
-    "w-aggrid-vue": "^2.1.79",
+    "w-aggrid-vue": "^2.1.80",
     "w-component-vue": "^2.5.99",
     "w-data-collector": "^1.0.106",
     "w-echarts-vue": "^1.0.77",
-    "w-serv-hapi": "^1.1.80",
+    "w-serv-hapi": "^1.1.81",
     "w-serv-orm": "^1.1.86",
     "w-syslog": "^1.0.101",
-    "w-ui-loginout": "^1.0.94",
+    "w-ui-loginout": "^1.0.95",
     "wsemi": "^1.9.112"
   },
   "devDependencies": {
@@ -30,7 +30,7 @@
     "vuex": "^3.6.2",
     "w-orm-lmdb": "^1.0.113",
     "w-package-tools": "^1.1.40",
-    "w-package-tools-e2e": "^1.0.84",
+    "w-package-tools-e2e": "^1.0.85",
     "w-screenctl": "^1.0.96"
   },
   "scripts": {
