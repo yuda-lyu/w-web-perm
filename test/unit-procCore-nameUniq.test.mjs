@@ -167,6 +167,11 @@ describe('unit-procCore-nameUniq (後台整表寫入之群組／權限名稱唯�
             assert.strict.ok(lg, `應有 updateTabItems-ckKey-error, 實得 ${JSON.stringify(logs)}`)
             assert.strict.equal(lg.msg, 'nameDuplicate')
             assert.strict.equal(lg.keyTable, table)
+            //D6(2026-12-15 pl207): 重複列只寫欄位名(key)與列號(row, 整數), 不寫名稱之值(原 value 欄已移除)
+            assert.strict.equal(lg.key, 'name')
+            assert.strict.ok(Number.isInteger(lg.row) && lg.row >= 0, `row 應為列號整數, 實得 ${lg.row}`)
+            assert.strict.equal('value' in lg, false, 'log 不得帶 value 欄位')
+            assert.strict.ok(!JSON.stringify(logs).includes('X2'), 'srLog 不得含重複之名稱值')
         })
 
 

@@ -5,6 +5,7 @@ import size from 'lodash-es/size.js'
 import sortBy from 'lodash-es/sortBy.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import haskey from 'wsemi/src/haskey.mjs'
 import arrHas from 'wsemi/src/arrHas.mjs'
 import ltdtDiffByKey from 'wsemi/src/ltdtDiffByKey.mjs'
@@ -20,7 +21,7 @@ import { getRefTarget, parseSubject, parseRefDecl, checkSubjectIdentity, checkRe
 import { getRejectKey } from 'w-serv-orm/src/baseline.mjs'
 import { findTouchedDup, findDupIndex, withTabLocks, checkUsersWrite, mapKeyOf, loginIdOf, findLoginIdClashDetail } from './keyCheck.mjs'
 import { checkCascadePlan, writeWithCascade } from './cascadeWrite.mjs'
-import { checkRawSecrets, msgOfErr, rawOfErr } from './maskRaw.mjs'
+import { logText, logResKey, LOG_ERR_OPT } from './srLog.mjs'
 
 
 //isRowObj: 待寫入之列須為至少有一個自有可列舉鍵之物件(非 null、非陣列; 不用依 toString 判型之 iseobj, 免被 Symbol.toStringTag 偽稱)
@@ -108,10 +109,8 @@ function pickClientOpt(opt) {
 //cascadeRename: 群組／權限改名時是否連帶更新引用(預設 true; 只管改名, 刪除連帶清理不受影響, R-REF-CASCADE-01)
 //lockExternalRows: 後台是否不得改外部列(from 為非空字串者)之身分／結構欄(預設 true, R-EXT-OWN-01; 'n' 時回到舊行為, 僅保留 from 型別檢查)
 //withTabLocks(別名 lockTabs), guardWrite: w-serv-orm 實例(WServOrm 回傳物件)之每表一鍵表鎖與原子防護(R-LOCK-CORE-01), 與外部同步(WWebPerm.syncAndReplaceTabs)共用同一個鎖管理器; 未注入即 TypeError(fail-closed, 不寫入)
-//secrets: maskRaw.getRawSecrets(url) 之結果(必帶, 不留無秘密之舊介面; 缺即 TypeError): 直接呼叫 woItems 之 ORM 錯誤原文(驅動訊息可能回顯連線字串)寫入 srLog 之 raw 前, 先經 wsemi maskDiagText 移除連線憑證(R-ORM-DIAG-02)
-function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, lockSave, secrets, mappingBy = 'id', cascadeRename = true, lockExternalRows = true }) {
-
-    checkRawSecrets(secrets, 'procCore')
+//srLog: 一律只寫欄位名、列號、筆數、固定詞彙與 getDiagBriefErr 摘要, 不寫資料值(重複列與無效列之 id／name 值、ORM 錯誤原文; 跨套件規格〈診斷輸出與遮罩〉D6, R-LOG-01)
+function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, lockSave, mappingBy = 'id', cascadeRename = true, lockExternalRows = true }) {
 
 
     //mapGuardErr: guardWrite／procOrm(mustExist)之拒收轉本套件語系鍵並記 srLog(只記錯誤鍵、原因與差異筆數, 不記列 id／個資值); rowsInvalid(庫內主鍵缺漏或重複)屬伺服端資料錯誤, 回 saveWriteFail 並記 log;
@@ -211,7 +210,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
             return r
         })
 
-        //ckKey, 回傳 err key (saveRowFieldInvalid / saveRowFieldDuplicate) 或 null; 動態細節 (row index/field/value) 改記 srLog, 不進使用者訊息
+        //ckKey, 回傳 err key (saveRowFieldInvalid / saveRowFieldDuplicate) 或 null; 動態細節 (row index/field) 改記 srLog, 不進使用者訊息; 重複列之值(id、name 欄位內容)不寫(D6, R-LOG-01)
         //opt.skipDup 為 true 時只檢查空值／非字串, 不檢查重複: pemis／grups 之名稱唯一改由下方 findTouchedDup 判定(只拒本次造成或觸及者, F-02, ADR-034)
         let ckKey = (rows, key, opt = {}) => {
             let err = null
@@ -232,7 +231,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
 
                 //check
                 if (opt.skipDup !== true && haskey(kp, value)) {
-                    srLog.error({ event: 'updateTabItems-ckKey-error', keyTable, key, msg: 'saveRowFieldDuplicate', row: k, value })
+                    srLog.error({ event: 'updateTabItems-ckKey-error', keyTable, key, msg: 'saveRowFieldDuplicate', row: k })
                     err = `saveRowFieldDuplicate`
                     return false //跳出
                 }
@@ -275,7 +274,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
         if (arrHas(keyTable, ['pemis', 'grups', 'users'])) {
             let kIdDup = findDupIndex(rows, 'id', (r) => isestr(get(r, 'id'))) //空字串 id 視為未給(待自動產號, validateRows 同), 不參與重複判定(外審 sol R6)
             if (kIdDup >= 0) {
-                srLog.error({ event: 'updateTabItems-ckKey-error', keyTable, key: 'id', msg: 'saveRowFieldDuplicate', row: kIdDup, value: get(rows, [kIdDup, 'id']) })
+                srLog.error({ event: 'updateTabItems-ckKey-error', keyTable, key: 'id', msg: 'saveRowFieldDuplicate', row: kIdDup })
                 return Promise.reject('saveRowFieldDuplicate')
             }
         }
@@ -297,7 +296,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
                 return (typeof id === 'number' && Number.isFinite(id)) ? { id: String(id) } : r
             }), 'id', (r) => isestr(get(r, 'id')))
             if (kIdDupIn >= 0) {
-                srLog.error({ event: 'updateTabItems-ckKey-error', keyTable, key: 'id', msg: 'saveRowFieldDuplicate', row: kIdDupIn, value: get(rows, [kIdDupIn, 'id']) })
+                srLog.error({ event: 'updateTabItems-ckKey-error', keyTable, key: 'id', msg: 'saveRowFieldDuplicate', row: kIdDupIn })
                 return Promise.reject('saveRowFieldDuplicate')
             }
         }
@@ -368,7 +367,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
         if (isNameKeyTable) {
             let kDup = findTouchedDup(rows, ltdtOld, 'name')
             if (kDup >= 0) {
-                srLog.error({ event: 'updateTabItems-ckKey-error', keyTable, key: 'name', msg: 'nameDuplicate', row: kDup, value: get(rows, [kDup, 'name']) })
+                srLog.error({ event: 'updateTabItems-ckKey-error', keyTable, key: 'name', msg: 'nameDuplicate', row: kDup })
                 return Promise.reject('nameDuplicate')
             }
         }
@@ -438,7 +437,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
         }
         let ex =checkExternalWrite({ keyTable, keys: keysTab, r, ltdtOld, lockExternalRows })
         if (ex !== null) {
-            srLog.error({ event: 'updateTabItems-external-error', keyTable, userId, msg: ex.key, reason: ex.reason, n: ex.n, froms: ex.froms })
+            srLog.error({ event: 'updateTabItems-external-error', keyTable, userId, msg: ex.key, reason: ex.reason, n: ex.n, froms: ex.froms.map((f) => logText(f)) }) //froms 為庫內外部列或送入列之 from 值(來源名稱), 單行化並限長
             return Promise.reject(ex.key)
         }
         if (baseline === null && lockExternalRows && hasExternalDiff({ r, ltdtOld })) {
@@ -527,7 +526,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
                 return out
             }
             catch (err) {
-                srLog.error({ event: 'updateTabItems-readBack-error', keyTable, userId, msg: 'getDataError', raw: rawOfErr(err, secrets) })
+                srLog.error({ event: 'updateTabItems-readBack-error', keyTable, userId, msg: 'getDataError', err: getDiagBriefErr(err, LOG_ERR_OPT) })
                 return null
             }
         }
@@ -546,10 +545,10 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
                 let plan = planRefChanges({ keyTable, rowsOld: ltdtOld, rowsNew: rowsPlan, holdersOld, opt: { cascadeRename } })
                 let errPlan = plan.err !== null ? plan.err : checkCascadePlan(plan)
                 if (errPlan !== null) {
-                    srLog.error({ event: 'updateTabItems-refCascade-error', keyTable, msg: errPlan })
+                    srLog.error({ event: 'updateTabItems-refCascade-error', keyTable, msg: logResKey(errPlan) })
                     return Promise.reject(errPlan)
                 }
-                await writeWithCascade({ plan, holdersOld, woItems, procOrm, userId, srLog, writeMain, secrets })
+                await writeWithCascade({ plan, holdersOld, woItems, procOrm, userId, srLog, writeMain })
                 return await readAfter(plan.changes.length > 0 ? holder : null)
             }, [keyTable])
         }
@@ -566,11 +565,11 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
     //errLog: 失敗統一記 err key 並回傳對外之 key(規則帳本 R-ORM-02).
     //拒絕值來源: updateTabItems 自身之 reject 為本套件語系鍵字串(saveRowFieldInvalid、htmlMarkupNotAllowed、saveInProgress 等), 原樣轉出;
     //procOrm 之拒絕為 w-serv-orm 之英文原文字串(1.1.10 起, 如 failed to save data…)或 Error, updateTabItems 內直接呼叫之 woItems[keyTable].select()
-    //失敗為 ORM 之原錯誤(可能為 Error)——此兩類原文只入 srLog 之 raw, 對前端與外部改回 saveWriteFail(修正前原樣外送, 前端 tErr 換算為「無法連線至伺服器」)
-    //raw 入 srLog 前經 rawOfErr 移除連線憑證(R-ORM-DIAG-02); 是否為語系鍵(固定詞彙)以未遮罩之原文判定, msg(key)不經遮罩
+    //失敗為 ORM 之原錯誤(可能為 Error)——此兩類原文不外送(對前端與外部改回 saveWriteFail; 修正前原樣外送, 前端 tErr 換算為「無法連線至伺服器」), srLog 只寫 getDiagBriefErr 摘要(D6, R-LOG-01; 修正前為 raw 原文)
+    //拒絕值本身即語系鍵(字串且等於 key)者 msg 已完整表達, 不另寫 err(undefined 經 JSON 序列化略去)
     let errLog = (event, userId, err) => {
         let key = toOutKey(err)
-        srLog.error({ event, userId, msg: key, ...(msgOfErr(err) !== key ? { raw: rawOfErr(err, secrets) } : {}) })
+        srLog.error({ event, userId, msg: key, err: (typeof err === 'string' && err === key) ? undefined : getDiagBriefErr(err, LOG_ERR_OPT) })
         return key
     }
 

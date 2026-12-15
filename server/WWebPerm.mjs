@@ -31,9 +31,10 @@ import procCore, { toOutKey, pickClientOpt } from './procCore.mjs'
 import syncCore from './syncCore.mjs'
 import createLockSave from './lockSave.mjs'
 import procLang from './procLang.mjs'
-import srLogInit from './srLog.mjs'
+import srLogInit, { logText, logResKey, logMsgKey, LOG_ERR_OPT } from './srLog.mjs'
 import procStaInfor from './procStaInfor.mjs'
-import { maskTok, maskUrl } from './maskLog.mjs'
+import maskDiagToken from 'wsemi/src/maskDiagToken.mjs'
+import maskDiagHttpUrl from 'wsemi/src/maskDiagHttpUrl.mjs'
 import getDiagShape from 'wsemi/src/getDiagShape.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import wrapInjected from './wrapInjected.mjs'
@@ -41,7 +42,6 @@ import { pickUniqueUser, findLoginUsers, countLoginRows, mapKeyOf } from './keyC
 import { createAuthorizeExec, wrapOperOrm } from './dataChannel.mjs'
 import { isAdminRow, isSystemAppUser, isExtAdminUser } from './adminCheck.mjs'
 import createRouteResult from './routeResult.mjs'
-import { getRawSecrets, msgForLog } from './maskRaw.mjs'
 
 
 /**
@@ -59,11 +59,12 @@ import { getRawSecrets, msgForLog } from './maskRaw.mjs'
  *
  * 診斷輸出(跨套件規格〈診斷輸出與遮罩〉R-DIAG-01; 規則帳本 R-ORM-DIAG-01／02): w-serv-orm 的診斷輸出不走行程標準輸出, 由 wsemi 之 genDiagFunLog 轉寫至 srLog, 一筆一個 warn 事件 { event: 'orm-diag', label, safe }(事件名原為 'WServOrm-diag');
  * 只寫標籤與不含個資之安全摘要(表名與操作、失敗筆數與位置、錯誤類別與機器代碼), 不寫細節(主鍵、資料列、引擎錯誤原文); 轉接器另以 w-serv-orm 公開之 SAFE_KEYS 為 safeKeys(第二道防線: safe 之頂層鍵只留 SAFE_KEYS 所列與恆保留之 errType、errCode, 白名單外之鍵一律丟棄). 外來值(ORM 建構與經 procOrm 讀寫之錯誤)的連線憑證由 w-serv-orm 在其 catch 站點遮罩後才轉出(procOrm 之失敗為固定詞彙), 本套件不重複遮罩.
- * 本套件直接呼叫 woItems(不經 procOrm)所取得之錯誤原文(寫入時之讀庫、讀回、外部匯入、引用連帶補償、getPerm 之權限樹讀取、連線閘之使用者反查)驅動訊息可能回顯連線字串, 入 srLog 之 raw／rawRestore／verifyConn 之 msg 前,
- * 經 wsemi 之 maskDiagText 移除連線憑證(秘密清單由 url 導出一次, 經 server/maskRaw.mjs 之 getRawSecrets; 以參數 secrets 傳入 procCore、syncCore、writeWithCascade、createRouteResult, 必帶; R-ORM-DIAG-02); 語系鍵(固定詞彙)與 msg／key 欄位不遮, 只遮原文.
+ * server log(srLog)之內容規則(跨套件規格〈診斷輸出與遮罩〉D6; 規則帳本 R-LOG-01, ADR-053): 可原文者為使用者主鍵(userId; 應用金鑰身分 app:<tokens.id> 比照)、事件名、結果 key(語系鍵)、固定表名、筆數與欄位名、列號與來源 IP;
+ * 請求來源之字串(from、keyTable、查詢參數 userId、origin、referer、ip 等)經 server/srLog.mjs 之 logText(wsemi maskDiagText 單行化並限長 256)後才寫, 網址經 wsemi maskDiagHttpUrl; 資料值(重複列與無效列之 id、name、email 等)不寫, 只寫欄位名與列號;
+ * 後端與資料庫之錯誤(本套件直接呼叫 woItems 之讀庫、讀回、外部匯入、引用連帶補償、getPerm 之權限樹讀取、連線閘之使用者反查, 及 procOrm 之失敗)不寫原文, 只寫 wsemi getDiagBriefErr 摘要(類別與白名單內之代碼; 取代 ADR-045 之「遮憑證後寫原文」); 語系鍵(固定詞彙)與 msg／key 欄位為固定字面值, 原樣寫.
  * 參數(WOrm、url、db、三個注入函數)無效時, console 只印該參數之型別(如 'invalid url object'), 不印其值; 需要 Node >=20.16.
  * 行程標準輸出(console)之診斷一律不印資料值(R-DIAG-01 D2、輸入參數之檢測機制 V20; 規則帳本 R-CONSOLE-NOVAL-01, ADR-047): 請求驗證失敗與認證階段只印使用者物件／請求本體／查詢參數之鍵名或型別(wsemi 之 getDiagShape,
- * 如 '(keys: id,name)'、'(string)')、錯誤只印類別(wsemi 之 getDiagBriefErr, 如 { errType: 'Error' }), 權杖仍經 maskTok、網址經 maskUrl; 錯誤訊息文字只入 srLog(連線憑證經 maskRaw 遮罩).
+ * 如 '(keys: id,name)'、'(string)')、錯誤只印類別(wsemi 之 getDiagBriefErr, 如 { errType: 'Error' }), 權杖經 wsemi 之 maskDiagToken、網址經 maskDiagHttpUrl; 錯誤訊息文字不輸出(srLog 亦只寫 getDiagBriefErr 摘要, 見上).
  *
  * token 種類與等級(使用者 2026-10-24 定案, dspec/使用者身分驗證原則.md 二之一; 規則帳本 R-APP-TOKEN-01): 使用者 token(一般使用者／系統管理者)代表登入者, 等級以 perm users 表之列判定; 應用系統 token(部署方 getUserByToken 回傳 isApp 為 'y')分兩種用途——
  * 使用者用途(以 userId 綁定使用者, 反查回所綁使用者之實際資料與 isApp='y'): 以所綁使用者之 perm users 列判定, 與其使用者 token 相同, 不需特別處理;
@@ -316,7 +317,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         checkOptRemoved(opt)
     }
     catch (err) {
-        srLog.error({ event: 'WWebPerm-init-error', msg: err.message })
+        srLog.error({ event: 'WWebPerm-init-error', msg: getDiagBriefErr(err, LOG_ERR_OPT) })
         throw err
     }
 
@@ -327,9 +328,9 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
     //包裝後失敗視同否定結果(getUserByToken → null 等同查無, verify* → false 等同無權限), 走各呼叫點既有分支回自家 key;
     //上游原文不回前端、不入 log, 只於此記 warn(白名單 key, 或型別與 Error.name). 同一次失敗 log 2~3 筆: 此處 warn(因) + 呼叫點 error(果).
     //以下取代後, 本函數內除此三行外不得再直接使用原始參數(盤點見 sgud/rule/rulebook.md「權杖不外洩」, 測試 unit-wrapInjected WRAP-SITE-*)
-    let logInjectFail = (name) => {
+    let logInjectFail = (label) => { //label 為下列三處固定之函數名字面值
         return (d) => {
-            srLog.warn({ event: `inject-${name}-fail`, ...d })
+            srLog.warn({ event: `inject-${label}-fail`, ...d })
         }
     }
     getUserByToken = wrapInjected(getUserByToken, { failValue: null, onFail: logInjectFail('getUserByToken') })
@@ -347,16 +348,11 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         wp = WServOrm(ds, WOrm, url, db, { funLog: genDiagFunLog((o) => srLog.warn(o), { safeKeys: SAFE_KEYS }).funLog })
     }
     catch (err) {
-        console.log('WServOrm init error', getDiagBriefErr(err)) //console 只印錯誤類別(ADR-047), 訊息文字入 srLog(外來值已由 w-serv-orm 遮憑證)並由下方 throw 上拋
-        srLog.error({ event: 'WServOrm-init-error', msg: (err && err.message) || 'WServOrmInitFailed' })
+        console.log('WServOrm init error', getDiagBriefErr(err)) //console 只印錯誤類別(ADR-047), srLog 只寫 getDiagBriefErr 摘要(D6), 原錯誤由下方 throw 上拋
+        srLog.error({ event: 'WServOrm-init-error', msg: getDiagBriefErr(err, LOG_ERR_OPT) })
         throw err //fail-fast: ORM 初始化失敗直接終止啟動, 不以 wp={} 繼續組裝出「port 起得來但 woItems/procOrm 為 undefined、CRUD 全 crash」的半死伺服器
     }
     let { woItems, procOrm } = wp
-
-
-    //rawSecrets: srLog 之 raw(錯誤原文)移除連線憑證用之秘密清單(R-ORM-DIAG-02, 主控 2026-10-30 裁定 T-a 選 B): 本套件直接呼叫 woItems 之 ORM 方法(不經 procOrm)所拋出之錯誤,
-    //驅動之訊息可能回顯連線字串, 入 srLog 前經 wsemi maskDiagText(maskRaw.mjs)遮罩; 秘密只來自 url(唯一之連線憑證輸入), 以參數傳入 syncCore、procCore、createRouteResult 與 verifyConn 之站點
-    let rawSecrets = getRawSecrets(url)
 
 
     //lockTabs, guardWrite: w-serv-orm 1.1.17 的每表一鍵表鎖與原子防護(多人同時編輯規格第 6、7 節; 規則帳本 R-LOCK-CORE-01), 取自 WServOrm 回傳物件——**唯一**的鎖管理器.
@@ -368,7 +364,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
 
     //sc: 外部匯入(POST /syncAndReplaceTabs)核心(server/syncCore.mjs; perm-run03 起依來源鍵 srcKey 差異同步, R-IMPORT-01): 與後台整表寫入共用同一個鎖管理器(lockTabs).
     //syncWarns(同一 from 同名異 srcKey 之疑似來源鍵重編提示)之登錄亦在其內(記憶體, 重啟即清; 不含個資, 僅表名、來源名稱、筆數、時間)
-    let sc = syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy, cascadeRename, secrets: rawSecrets })
+    let sc = syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy, cascadeRename })
 
 
     //lockSave: 後台整表寫入(updateTabItems)之雙擊防護(後端, 見 lockSave.mjs, ADR-025): 以「updateTabItems:{表名}:{操作者 id}」於 cacheSt 原子占位,
@@ -378,7 +374,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
 
 
     //procCore: 整表批次 diff 寫入邏輯 (updateTabItems + updateTargets/Pemis/Grups/Users)
-    let pc = procCore(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, lockSave, mappingBy, cascadeRename, lockExternalRows, secrets: rawSecrets }) //mappingBy 供 users 整表寫入的對應鍵檢查(R-PRINCIPLE-00 適用表 h); cascadeRename 供群組／權限改名之引用級聯(適用表 m); lockExternalRows 供後台對外部列之守門(F-23); secrets 供 srLog raw 移除連線憑證(R-ORM-DIAG-02)
+    let pc = procCore(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, lockSave, mappingBy, cascadeRename, lockExternalRows }) //mappingBy 供 users 整表寫入的對應鍵檢查(R-PRINCIPLE-00 適用表 h); cascadeRename 供群組／權限改名之引用級聯(適用表 m); lockExternalRows 供後台對外部列之守門(F-23)
 
 
     //procStaInfor: 統計資訊, fdLog 對齊 srLog 使用同一目錄(讀 settings.logFd, fallback 邏輯同 srLog.mjs); mock 由 settings.staEventMock 注入(e2e 統計圖穩定用)
@@ -477,7 +473,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
             }
         }
         if (!iseobj(user)) {
-            console.log(`token`, maskTok(token))
+            console.log(`token`, maskDiagToken(token))
             srLog.error({ event, msg: 'cannotFindUserFromToken' })
             return Promise.reject(`cannotFindUserFromToken`)
         }
@@ -879,7 +875,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         catch (err) {
             console.log('userId', getDiagShape(userId))
             console.log('getUserRules', getDiagBriefErr(err)) //錯誤訊息可能含授權字串之內容(如 JSON 剖析錯誤附原文片段), 只印類別
-            srLog.error({ event: 'getGenUserAndRulesByUserId-error', msg: 'cannotGetUserRules', userId })
+            srLog.error({ event: 'getGenUserAndRulesByUserId-error', msg: 'cannotGetUserRules', userId: logText(userId) }) //mappingBy 為 email／name 時 userId 即 getPermUserInfor 之查詢參數(請求來源), 單行化並限長
             return Promise.reject(`cannotGetUserRules`)
         }
         // console.log('getUserRules', kur)
@@ -887,7 +883,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         //check
         if (!iseobj(kur)) {
             console.log('userId', getDiagShape(userId))
-            srLog.error({ event: 'getGenUserAndRulesByUserId-error', msg: 'cannotGetUserRules', userId })
+            srLog.error({ event: 'getGenUserAndRulesByUserId-error', msg: 'cannotGetUserRules', userId: logText(userId) })
             return Promise.reject(`cannotGetUserRules`)
         }
 
@@ -947,7 +943,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
 
     //routeResult: hapi 路由失敗(state 為 error)時之 msg 一律為固定語系鍵(R-ROUTE-MSG-01; perm-run01 本輪, 外審 sol#5; 判準在 routeResult.mjs):
     //已知語系鍵原樣回傳, 其餘(Error.message、ORM／I/O 原文、非鍵字串)改回 anUnexpectedErrorOccurred, 原文只入 srLog. 四條 hapi 路由(/api/getUserByToken、/api/getPerm、/api/getPermUserInfor、/syncAndReplaceTabs)皆經此
-    let routeResult = createRouteResult({ srLog, secrets: rawSecrets })
+    let routeResult = createRouteResult({ srLog })
 
 
     //apis
@@ -969,7 +965,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
                     //check
                     if (!isestr(token)) {
                         console.log('req.query', getDiagShape(get(req, 'query')))
-                        console.log('token', maskTok(token))
+                        console.log('token', maskDiagToken(token))
                         console.log('[API]getUserByToken/check token: invalid token')
                         srLog.error({ event: 'api/getUserByToken-error', msg: 'tokenNoPermission' })
                         return Promise.reject(`tokenNoPermission`)
@@ -981,7 +977,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
 
                     //check
                     if (!iseobj(user)) {
-                        console.log('token', maskTok(token))
+                        console.log('token', maskDiagToken(token))
                         console.log('[API]getUserByToken/check user: invalid user')
                         srLog.error({ event: 'api/getUserByToken-error', msg: 'tokenNoPermission' })
                         return Promise.reject(`tokenNoPermission`)
@@ -1017,7 +1013,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
                     //check
                     if (!isestr(token)) {
                         console.log('req.query', getDiagShape(get(req, 'query')))
-                        console.log('token', maskTok(token))
+                        console.log('token', maskDiagToken(token))
                         console.log('[API]getPerm/check token: invalid token')
                         srLog.error({ event: 'api/getPerm-error', msg: 'tokenNoPermission' })
                         return Promise.reject(`tokenNoPermission`)
@@ -1029,7 +1025,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
 
                     //check
                     if (!iseobj(userSelf)) {
-                        console.log('token', maskTok(token))
+                        console.log('token', maskDiagToken(token))
                         console.log('[API]getPerm/check userSelf: invalid userSelf')
                         srLog.error({ event: 'api/getPerm-error', msg: 'tokenNoPermission' })
                         return Promise.reject(`tokenNoPermission`)
@@ -1041,7 +1037,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
 
                     //check
                     if (!isestr(userIdSelf)) {
-                        console.log('token', maskTok(token))
+                        console.log('token', maskDiagToken(token))
                         console.log('userSelf', getDiagShape(userSelf))
                         console.log('[API]getPerm/check userIdSelf: invalid userIdSelf')
                         srLog.error({ event: 'api/getPerm-error', msg: 'tokenNoPermission' })
@@ -1055,7 +1051,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
 
                     //check
                     if (!iseobj(userWithRulesSelf)) {
-                        console.log('token', maskTok(token))
+                        console.log('token', maskDiagToken(token))
                         console.log('userSelf', getDiagShape(userSelf))
                         console.log('userIdSelf', getDiagShape(userIdSelf))
                         console.log('[API]getPerm/check userWithRulesSelf: invalid userWithRulesSelf')
@@ -1105,7 +1101,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
                     //check
                     if (!iseobj(userSelf)) {
                         console.log('req.query', getDiagShape(get(req, 'query')))
-                        console.log('tokenSelf', maskTok(tokenSelf))
+                        console.log('tokenSelf', maskDiagToken(tokenSelf))
                         console.log('[API]getPermUserInfor/check userSelf: invalid userSelf')
                         srLog.error({ event: 'api/getPermUserInfor-error', msg: 'tokenNoPermission' })
                         return Promise.reject(`tokenNoPermission`)
@@ -1118,7 +1114,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
                     //check
                     if (!isestr(userIdFind)) {
                         console.log('req.query', getDiagShape(get(req, 'query')))
-                        console.log('tokenSelf', maskTok(tokenSelf))
+                        console.log('tokenSelf', maskDiagToken(tokenSelf))
                         console.log('[API]getPermUserInfor/check userIdFind: invalid userIdFind')
                         srLog.error({ event: 'api/getPermUserInfor-error', msg: 'tokenNoPermission' })
                         return Promise.reject(`tokenNoPermission`)
@@ -1140,7 +1136,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
                     }
 
                     //info
-                    srLog.info({ event: 'api/getPermUserInfor-success', userId: userIdFind })
+                    srLog.info({ event: 'api/getPermUserInfor-success', userId: logText(userIdFind) })
 
                     return userWithRulesFind
                 }
@@ -1169,7 +1165,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
                     //check
                     if (!isestr(token)) {
                         console.log('req.query', getDiagShape(get(req, 'query')))
-                        console.log('token', maskTok(token))
+                        console.log('token', maskDiagToken(token))
                         console.log('[API]syncAndReplaceTabs/check token: invalid token')
                         srLog.error({ event: 'api/syncAndReplaceTabs-error', msg: 'tokenNoPermission' })
                         return Promise.reject(`tokenNoPermission`)
@@ -1180,7 +1176,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
 
                     //check user
                     if (!iseobj(user)) {
-                        console.log('token', maskTok(token))
+                        console.log('token', maskDiagToken(token))
                         console.log('[API]syncAndReplaceTabs/check user: invalid user')
                         srLog.error({ event: 'api/syncAndReplaceTabs-error', msg: 'tokenNoPermission' })
                         return Promise.reject(`tokenNoPermission`)
@@ -1191,7 +1187,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
 
                     //check userId
                     if (!isestr(userId)) {
-                        console.log('token', maskTok(token))
+                        console.log('token', maskDiagToken(token))
                         console.log('user', getDiagShape(user))
                         console.log('[API]syncAndReplaceTabs/check userId: invalid userId')
                         srLog.error({ event: 'api/syncAndReplaceTabs-error', msg: 'tokenNoPermission' })
@@ -1214,7 +1210,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
                     let allowedTables = ['targets', 'pemis', 'grups', 'users']
                     if (!allowedTables.includes(keyTable)) {
                         console.log('[API]syncAndReplaceTabs/check keyTable: unexpected keyTable', getDiagShape(keyTable))
-                        srLog.error({ event: 'api/syncAndReplaceTabs-error', msg: 'invalidKeyTable', keyTable })
+                        srLog.error({ event: 'api/syncAndReplaceTabs-error', msg: 'invalidKeyTable', keyTable: logText(keyTable) })
                         return Promise.reject(`invalidKeyTable`)
                     }
 
@@ -1274,7 +1270,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
             //check
             if (!isestr(token)) {
                 console.log('apiType', apiType)
-                console.log('authorization', maskTok(authorization))
+                console.log('authorization', maskDiagToken(authorization))
                 console.log('invalid token')
                 srLog.error({ event: 'verifyConn-error', ok: false, apiType, msg: 'tokenNoPermission' }) //認證失敗須入 log 供稽核/統計(CLAUDE.md「log 記錄要點」; 同 w-web-api、w-web-task); 只記 key, 不記 authorization 原值
                 return false
@@ -1288,8 +1284,8 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
                     b = true
                 })
                 .catch((err) => {
-                    //已知語系鍵(固定詞彙)原樣; 其餘為 ORM／I/O 之原文(反查 users 表直接呼叫 woItems 之錯誤, 驅動訊息可能回顯連線字串), 移除連線憑證後才入 log(R-ORM-DIAG-02)
-                    msg = msgForLog(err, (s) => toOutKey(s, '') !== '', rawSecrets, 'checkTokenFail')
+                    //已知語系鍵(固定詞彙)原樣; 其餘為 ORM／I/O 之原文(反查 users 表直接呼叫 woItems 之錯誤, 驅動訊息可能回顯連線字串與資料值), 只寫 getDiagBriefErr 摘要(D6, R-LOG-01)
+                    msg = logMsgKey(err, (s) => toOutKey(s, '') !== '')
                 })
             // console.log('b', b)
 
@@ -1298,12 +1294,13 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
             if (!isestr(ip)) {
                 ip = get(req, 'info.remoteAddress', '') || get(req, 'socket.remoteAddress', '') || get(req, 'connection.remoteAddress', '')
             }
+            ip = logText(ip) //來源 IP 可原文(D6), 唯 x-forwarded-for 為請求標頭(使用端可自填), 單行化並限長
 
-            //origin
-            let origin = get(headers, 'origin', '')
+            //origin, 請求標頭(使用端可自填, 標準 Origin 不含路徑與帳密): 只留 origin(wsemi maskDiagHttpUrl)並單行化限長
+            let origin = logText(maskDiagHttpUrl(get(headers, 'origin', '')))
 
             //referer, 只記 origin + pathname(ADR-023): 前端以 ?token= 開站(w-ui-loginout 讀完不清網址), 同源請求之 Referer 預設帶完整網址, 原樣記錄即把使用者權杖寫入 srLog
-            let referer = maskUrl(get(headers, 'referer', ''))
+            let referer = logText(maskDiagHttpUrl(get(headers, 'referer', ''), { keepPath: true }))
 
             //info, 失敗時 msg 為 err key(cannotFindUserFromToken / cannotGetUserFromPerm / userNoPermission 等), 供資安稽核與統計
             if (b) {
@@ -1403,7 +1400,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
                     return rs
                 }
                 catch (err) {
-                    srLog.error({ event: 'getStaEvent-error', userId, msg: (typeof err === 'string') ? err : ((err && err.message) || 'cannotGetStaEvent') })
+                    srLog.error({ event: 'getStaEvent-error', userId, msg: logResKey(err) })
                     throw err
                 }
             },
@@ -1415,7 +1412,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
                     return rs
                 }
                 catch (err) {
-                    srLog.error({ event: 'getStaEventTable-error', userId, msg: (typeof err === 'string') ? err : ((err && err.message) || 'cannotGetStaEventTable') })
+                    srLog.error({ event: 'getStaEventTable-error', userId, msg: logResKey(err) })
                     throw err
                 }
             },
@@ -1431,7 +1428,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
     }
     catch (err) {
         console.log('WServHapiServer init error', getDiagBriefErr(err))
-        srLog.error({ event: 'WServHapiServer-init-error', msg: (err && err.message) || 'WServHapiServerInitFailed' })
+        srLog.error({ event: 'WServHapiServer-init-error', msg: getDiagBriefErr(err, LOG_ERR_OPT) })
         throw err
     }
 

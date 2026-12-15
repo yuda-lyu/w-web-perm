@@ -1149,7 +1149,10 @@ describe('unit-procCore-external (外部列保護與過期快照基準之伺服�
             let env = createEnv()
             await run(env.pc, 'pemis', drop(await rowsOf(env.woItems, 'pemis'), 'rid-p2'))
             let lg = findLog(env.logs, 'updatePemis-error')
-            assert.strict.deepEqual(lg, { level: 'error', event: 'updatePemis-error', userId: 'id-admin', msg: 'saveExternalRowChanged' })
+            //msg 即本套件固定結果鍵時 err 為 undefined(落檔時 JSON 省略該鍵); 非固定鍵時才有 getDiagBriefErr 摘要(D6/R-LOG-01, ADR-053)
+            let { err, ...rest } = lg
+            assert.strict.deepEqual(rest, { level: 'error', event: 'updatePemis-error', userId: 'id-admin', msg: 'saveExternalRowChanged' })
+            assert.strict.equal(err, undefined, '錯誤即固定結果鍵時不另寫 err')
         })
 
     })

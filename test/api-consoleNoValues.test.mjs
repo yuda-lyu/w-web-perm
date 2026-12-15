@@ -2,11 +2,11 @@
 //規格句(本檔所翻譯者; 各案註解標明):
 //  S1 dspec〈診斷輸出與遮罩〉D2「預設不輸出資料值」(使用者 2026-10-29 裁示).
 //  S2 dspec〈輸入參數之檢測機制〉§6 V20「訊息與 throw／reject 前之 console 皆不含輸入值」.
-//  S3 主控裁定(任務 20261031023204): console 診斷只印鍵名、型別或固定詞彙, 不印使用者物件、請求本體、傳入值; 權杖之 maskTok 照舊.
+//  S3 主控裁定(任務 20261031023204): console 診斷只印鍵名、型別或固定詞彙, 不印使用者物件、請求本體、傳入值; 權杖之遮罩照舊(2026-12-15 起直接用 wsemi 之 maskDiagToken).
 //做法: 真後端(子行程 test/tools/consoleNoValuesChild.mjs; 真 WWebPerm／w-serv-orm／w-serv-webdata／srLog)與建構期子行程(test/tools/consoleNoValuesInitChild.mjs),
 //  以**同一識別值** ZZ-secret-9317 置於使用者物件、請求本體、查詢參數、建構參數之「值」, 經真 HTTP／真建構觸發各 console 站點, 收集子行程之標準輸出與標準錯誤,
 //  斷言(a)全程輸出不含識別值(b)各站點確實被觸發且印出之是鍵名／型別摘要(證明不是空轉)。站點靜態全集與豁免見 unit-consoleNoValues; 動態不可達之站點由其靜態不變式負責(見各案註解與規則帳本)。
-//跑法(需測試鎖): node C:/opensrcOper/tools/quiet-run.mjs --lock --name console -- npx mocha test/api-consoleNoValues.test.mjs --timeout 180000
+//跑法(需測試鎖): node <主控根>/tools/quiet-run.mjs --lock --name console -- npx mocha test/api-consoleNoValues.test.mjs --timeout 180000
 import fs from 'fs'
 import path from 'path'
 import assert from 'assert'
@@ -222,8 +222,8 @@ describe('api-consoleNoValues (真後端: 含識別值之使用者物件／請�
         A.ok(t.includes('userId (string)'), `userId 應只印型別, 實得:\n${t.slice(0, 500)}`)
     })
 
-    //——— 權杖(maskTok 照舊)與連線閘 ———
-    //S3: 權杖仍經 maskTok(露頭尾少數字元與長度), 不露全文; 非 Bearer 方案之 Authorization 視同無 token
+    //——— 權杖(wsemi maskDiagToken, 輸出與舊自寫版相同)與連線閘 ———
+    //S3: 權杖仍經 maskDiagToken(露頭尾少數字元與長度), 不露全文; 非 Bearer 方案之 Authorization 視同無 token
     it('CNV-009-verifyConn-authorization-masked', async function() {
         let t = await act(async () => {
             let r = await fetch(`${base}/api/main`, { method: 'POST', headers: { 'Authorization': `Basic ${SEC}`, 'Content-Type': 'application/octet-stream' }, body: Buffer.from([1, 2, 3]) })
@@ -231,7 +231,7 @@ describe('api-consoleNoValues (真後端: 含識別值之使用者物件／請�
         })
         noSec(t, 'Authorization 為 Basic+識別值')
         A.ok(t.includes('authorization'), `連線閘應印遮罩後之 authorization, 實得:\n${t.slice(0, 500)}`)
-        A.ok(/\w+\.\.\.\w+\(len=\d+\)/.test(t), `權杖應為 maskTok 形狀(頭尾少數字元與長度), 實得:\n${t.slice(0, 500)}`)
+        A.ok(/\w+\.\.\.\w+\(len=\d+\)/.test(t), `權杖應為 maskDiagToken 形狀(頭尾少數字元與長度), 實得:\n${t.slice(0, 500)}`)
     })
 
     //全程輸出收尾: 整段子行程輸出(含啟動與全部請求)不含識別值

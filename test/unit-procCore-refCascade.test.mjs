@@ -31,7 +31,6 @@ import { autoDecl, buildDecl } from './tools/declHelper.mjs'
 import createLockSave from '../server/lockSave.mjs'
 import { withTabLocks } from '../server/keyCheck.mjs'
 import { checkCascadePlan, writeWithCascade } from '../server/cascadeWrite.mjs'
-import { getRawSecrets } from '../server/maskRaw.mjs'
 import planRefChanges, { fillIdlessIds } from '../src/js/refCascade.mjs'
 import { getUserRules } from '../src/plugins/mShare.mjs'
 import { mkTable, mkCore, mkSrLog } from './tools/unitOrm.mjs'
@@ -148,7 +147,7 @@ function createEnv(opt = {}) {
     let cst = cacheSt()
     let core = mkCore(ds, woItems) //perm-run01: 原 mkProcOrm(ds, woItems)＋kmx: pmKeyMutex() 改 mkCore
     let lock = opt.lockOf ? opt.lockOf(core) : core.lock
-    let pc = autoDecl(proc(woItems, core.procOrm, { srLog, secrets: core.secrets, ...lock, lockSave: createLockSave(cst), ...(opt.proc || {}) }), woItems) //lockOf 回之物件不含 secrets(R-ORM-DIAG-02 必帶), 故另帶
+    let pc = autoDecl(proc(woItems, core.procOrm, { srLog, ...lock, lockSave: createLockSave(cst), ...(opt.proc || {}) }), woItems) //lockOf 回之物件不含 secrets(R-ORM-DIAG-02 必帶), 故另帶
     let env = { seed, woItems, logs, cst, core, pc }
     envs.push(env)
     return env
@@ -315,6 +314,9 @@ function assertNoPii(logs, seed) {
         assert.strict.ok(!s.includes(u.name), `srLog 不得含個資 name: ${u.name}`)
     }
 }
+
+//isBrief: srLog 之 err／errRestore 欄為 getDiagBriefErr 之摘要字串(如 '(Error)'、'(string)'、'(Error 11000)'; 2026-12-15 pl207 起 srLog 不寫錯誤原文, 取代原 raw／rawRestore 欄)
+let isBrief = (x) => typeof x === 'string' && /^\((string|object|Error|TypeError|RangeError)( [A-Za-z0-9_.:-]+)?\)$/.test(x)
 
 //WEIRD_IDS: 含 ']'／'[' 或換行之引用端(使用者)id; ORM 逐筆失敗訊息為 `failed to save data: id[<id>]`, 通則正則 /id\[[^\]]*\]/ 會在 id 內第一個 ']' 結束而殘留後半段(個資)
 //secrets: 遮罩後 srLog 內不得出現之片段(id 內可能為 email 等個資之部分)
@@ -1357,7 +1359,7 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                     let snapOther = [woItems.pemis.snapshot(), woItems.targets.snapshot()]
                     let ctl = f.mk(woItems)
 
-                    //故障: 回 saveWriteFail(ORM 原文只入 srLog.raw, 不外送)
+                    //故障: 回 saveWriteFail(ORM 原文不外送, srLog 只寫 err 摘要)
                     let r = await run(pc, 'grups', cloneDeep(rows))
                     assert.strict.deepEqual(r, ERR('saveWriteFail'))
                     assert.strict.equal(ctl.hit, 1, '故障確實被觸發一次')
@@ -1381,20 +1383,22 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                         assert.strict.equal(woItems.grups.size(), hasNew ? 4 : 3, hasNew ? '[ADR-013 限制] 新增(insert)已寫入而 diff 失敗: 主體為部分寫入, 補償不還原主體' : '主體零寫入')
                     }
 
-                    //srLog: 補償成功記 warn refCascade-restored; 原錯誤原文入 updateGrups-error.raw; 不得記 refCascade-done; 無個資
+                    //srLog: 補償成功記 warn refCascade-restored; 原錯誤之摘要入 updateGrups-error.err(不寫原文); 不得記 refCascade-done; 無個資
                     let lr = findLog(logs, 'refCascade-restored')
                     assert.strict.equal(lr.length, 1)
                     assert.strict.equal(lr[0].level, 'warn')
                     assert.strict.equal(lr[0].keyTable, 'grups')
                     assert.strict.equal(lr[0].holder, 'users')
-                    assert.strict.ok(typeof lr[0].raw === 'string' && lr[0].raw.includes('failed to'), `refCascade-restored 須帶原錯誤原文 raw, 實得 ${lr[0].raw}`)
-                    assert.strict.ok(!JSON.stringify(lr[0]).includes('id-u'), 'refCascade-restored 不記引用端 id(原文中之 id[…] 已遮罩)')
+                    assert.strict.ok(isBrief(lr[0].err), `refCascade-restored 須帶原錯誤之摘要 err, 實得 ${lr[0].err}`)
+                    assert.strict.ok(!('raw' in lr[0]) && !JSON.stringify(lr[0]).includes('failed to'), 'refCascade-restored 不再有 raw 鍵、不含原錯誤文字')
+                    assert.strict.ok(!JSON.stringify(lr[0]).includes('id-u'), 'refCascade-restored 不記引用端 id')
                     assert.strict.equal(findLog(logs, 'refCascade-done').length, 0)
                     assert.strict.equal(findLog(logs, 'refCascade-restore-error').length, 0)
                     let le = findLog(logs, 'updateGrups-error')
                     assert.strict.equal(le.length, 1)
                     assert.strict.equal(le[0].msg, 'saveWriteFail')
-                    assert.strict.ok(typeof le[0].raw === 'string' && le[0].raw.includes('failed to'), `原錯誤須入 srLog.raw, 實得 ${le[0].raw}`)
+                    assert.strict.ok(isBrief(le[0].err), `原錯誤之摘要須入 srLog.err, 實得 ${le[0].err}`)
+                    assert.strict.ok(!('raw' in le[0]), 'updateGrups-error 不再有 raw 鍵')
                     assertNoPii(logs, env.seed)
 
                     //故障解除後重送同一份資料(同一操作者; 占位已釋放)
@@ -1555,8 +1559,9 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
             assert.strict.equal(writes(woItems.grups), 0, '主體零寫入')
         })
 
-        //R5: 引用端寫入階段之錯誤原文可能含引用端(使用者) id(ORM 逐筆失敗訊息 id[…]), 外層(procCore)會把 raw 記入 srLog, 故補償成功後重新拋出前遮罩; 主體階段之錯誤(群組／權限／標的主鍵, 非個資)原樣
-        it('RW-414 R5 使用者 id 為 private-holder-id(引用 G1)、G1→G1x、users.save 第 1 次逐筆 ok:0 第 2 次(補償)成功 → 整份 srLog 不含 private-holder-id 字面(updateGrups-error.raw 與 refCascade-restored.raw 皆遮罩為 id[*])', async function() {
+        //R5: 引用端寫入階段之錯誤原文可能含引用端(使用者) id(ORM 逐筆失敗訊息 id[…]); 2026-12-15 pl207 起 srLog 不寫錯誤原文(只寫 err 摘要, D6), 故整份 srLog 不含任何 id 字面;
+        //  補償成功後重新拋出之錯誤(cascadeWrite 之 maskId)仍遮罩引用端 id(拋出值之契約不變, 見 RW-422)
+        it('RW-414 R5 使用者 id 為 private-holder-id(引用 G1)、G1→G1x、users.save 第 1 次逐筆 ok:0 第 2 次(補償)成功 → 整份 srLog 不含 private-holder-id 字面(updateGrups-error.err 與 refCascade-restored.err 皆為摘要)', async function() {
             let env = createEnv({ seed: addUsers(seedRows(), { id: 'private-holder-id', cgrups: J({ G1: OR }) }) })
             let { woItems, pc, logs } = env
             let ctl = injectFault(woItems.users, 'save', { on: [1], mode: 'ok0', ids: ['private-holder-id'] })
@@ -1564,18 +1569,20 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
             assert.strict.equal(ctl.hit, 1)
             let s = JSON.stringify(logs)
             assert.strict.ok(!s.includes('private-holder-id'), `srLog 不得含引用端 id 字面: ${s.slice(0, 500)}`)
-            assert.strict.equal(findLog(logs, 'updateGrups-error')[0].raw, 'failed to save data: id[*]', '外層 raw 為遮罩後之原錯誤')
-            assert.strict.equal(findLog(logs, 'refCascade-restored')[0].raw, 'failed to save data: id[*]')
+            assert.strict.ok(isBrief(findLog(logs, 'updateGrups-error')[0].err), '外層 err 為摘要')
+            assert.strict.ok(isBrief(findLog(logs, 'refCascade-restored')[0].err))
+            assert.strict.ok(!s.includes('failed to save data'), '原錯誤文字不入 srLog')
         })
 
-        it('RW-415 R5 主體寫入階段之錯誤原樣(含群組 id): g2 之 save 逐筆 ok:0 → updateGrups-error.raw 含 id[id-g2]; 同一事件之 refCascade-restored.raw 仍遮罩(id[*]); [ADR-013 部分寫入: g1 已改名]', async function() {
+        it('RW-415 R5 主體寫入階段之錯誤(含群組 id): g2 之 save 逐筆 ok:0 → updateGrups-error.err 為摘要、srLog 不含群組 id(id-g2; 資料列主鍵不寫); 同一事件之 refCascade-restored.err 亦為摘要; [ADR-013 部分寫入: g1 已改名]', async function() {
             let env = createEnv()
             let { woItems, pc, logs } = env
             let rows = edit(edit(seedRows().grups, 'id-g1', { name: 'G1x' }), 'id-g2', { name: 'G2x' })
             injectFault(woItems.grups, 'save', { on: [1], mode: 'ok0', ids: ['id-g2'] })
             assert.strict.deepEqual(await run(pc, 'grups', cloneDeep(rows)), ERR('saveWriteFail'))
-            assert.strict.ok(/id\[id-g2\]/.test(findLog(logs, 'updateGrups-error')[0].raw), `主體階段錯誤原樣(含群組 id), 實得 ${findLog(logs, 'updateGrups-error')[0].raw}`)
-            assert.strict.ok(!/id\[id-g2\]/.test(findLog(logs, 'refCascade-restored')[0].raw), 'refCascade-restored.raw 恆遮罩')
+            assert.strict.ok(isBrief(findLog(logs, 'updateGrups-error')[0].err), `主體階段錯誤只寫摘要, 實得 ${findLog(logs, 'updateGrups-error')[0].err}`)
+            assert.strict.ok(isBrief(findLog(logs, 'refCascade-restored')[0].err), 'refCascade-restored.err 為摘要')
+            assert.strict.ok(!JSON.stringify(logs).includes('id-g2'), 'srLog 不含群組(資料列)主鍵 id-g2(D6: 資料列主鍵不寫)')
         })
 
         //外審 sol 增量 D1: 引用端 id 含 ']' 時通則正則 /id\[[^\]]*\]/ 在 id 內第一個 ']' 即結束而殘留後半段個資; 須先以「已知引用端 id 之完整字面」id[<id>] → id[*] 遮罩
@@ -1588,21 +1595,21 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
         }
 
         for (let w of WEIRD_IDS) {
-            it(`RW-416 引用端 id 為 ${JSON.stringify(w.id)}(引用 G1)、G1→G1x、users.save 第 1 次逐筆 ok:0(ORM 錯誤 id[<原 id>])、補償成功 → 整份 srLog 不含 id 內之個資片段; refCascade-restored.raw 與 updateGrups-error.raw 皆為 failed to save data: id[*]`, async function() {
+            it(`RW-416 引用端 id 為 ${JSON.stringify(w.id)}(引用 G1)、G1→G1x、users.save 第 1 次逐筆 ok:0(ORM 錯誤 id[<原 id>])、補償成功 → 整份 srLog 不含 id 內之個資片段; refCascade-restored.err 與 updateGrups-error.err 皆為摘要`, async function() {
                 let env = createEnv({ seed: addUsers(seedRows(), { id: w.id, cgrups: J({ G1: OR }) }) })
                 let { woItems, pc, logs } = env
                 let ctl = injectFault(woItems.users, 'save', { on: [1], mode: 'ok0', ids: [w.id] })
                 assert.strict.deepEqual(await run(pc, 'grups', edit(await rowsOf(woItems, 'grups'), 'id-g1', { name: 'G1x' })), ERR('saveWriteFail'))
                 assert.strict.equal(ctl.hit, 1)
                 noSecret(logs, w)
-                assert.strict.equal(findLog(logs, 'refCascade-restored')[0].raw, 'failed to save data: id[*]')
-                assert.strict.equal(findLog(logs, 'updateGrups-error')[0].raw, 'failed to save data: id[*]')
+                assert.strict.ok(isBrief(findLog(logs, 'refCascade-restored')[0].err))
+                assert.strict.ok(isBrief(findLog(logs, 'updateGrups-error')[0].err))
             })
         }
 
         for (let w of WEIRD_IDS) {
             for (let kind of ['string', 'Error']) {
-                it(`RW-417 雙重故障(補償亦失敗, 補償錯誤為${kind}且文字含 id[<原 id>]), 引用端 id 為 ${JSON.stringify(w.id)} → refCascade-restore-error.raw／rawRestore 皆遮罩; 回 saveCascadePartial; srLog 不含個資片段`, async function() {
+                it(`RW-417 雙重故障(補償亦失敗, 補償錯誤為${kind}且文字含 id[<原 id>]), 引用端 id 為 ${JSON.stringify(w.id)} → refCascade-restore-error.err／errRestore 皆為摘要(不寫原文); 回 saveCascadePartial; srLog 不含個資片段`, async function() {
                     let env = createEnv({ seed: addUsers(seedRows(), { id: w.id, cgrups: J({ G1: OR }) }) })
                     let { woItems, pc, logs } = env
                     let orig = woItems.users.save
@@ -1621,8 +1628,10 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                     assert.strict.deepEqual(await run(pc, 'grups', edit(await rowsOf(woItems, 'grups'), 'id-g1', { name: 'G1x' })), ERR('saveCascadePartial'))
                     let le = findLog(logs, 'refCascade-restore-error')
                     assert.strict.equal(le.length, 1)
-                    assert.strict.equal(le[0].raw, 'failed to save data: id[*]')
-                    assert.strict.equal(le[0].rawRestore, 'restore failed: id[*]')
+                    assert.strict.ok(isBrief(le[0].err), `err 為摘要, 實得 ${le[0].err}`)
+                    assert.strict.equal(le[0].errRestore, kind === 'Error' ? '(Error)' : '(string)', '補償錯誤只寫型別摘要')
+                    assert.strict.ok(!('raw' in le[0]) && !('rawRestore' in le[0]), '不再有 raw／rawRestore 鍵')
+                    assert.strict.ok(!JSON.stringify(logs).includes('restore failed'), '補償錯誤文字不入 srLog')
                     noSecret(logs, w)
                 })
             }
@@ -1648,15 +1657,15 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
         })
 
         for (let w of LONG_IDS) {
-            it(`RW-421 引用端 id 為${w.tag}, 引用 G1、G1→G1x、users.save 第 1 次逐筆 ok:0(真 ORM 產生之錯誤含 id[<原 id 或其截斷形式>])、補償成功 → srLog 不含 id 任何片段; refCascade-restored.raw 與 updateGrups-error.raw 皆為 failed to save data: id[*]`, async function() {
+            it(`RW-421 引用端 id 為${w.tag}, 引用 G1、G1→G1x、users.save 第 1 次逐筆 ok:0(真 ORM 產生之錯誤含 id[<原 id 或其截斷形式>])、補償成功 → srLog 不含 id 任何片段; refCascade-restored.err 與 updateGrups-error.err 皆為摘要`, async function() {
                 let env = createEnv({ seed: addUsers(seedRows(), { id: w.id, cgrups: J({ G1: OR }) }) })
                 let { woItems, pc, logs } = env
                 let ctl = injectFault(woItems.users, 'save', { on: [1], mode: 'ok0', ids: [w.id] })
                 assert.strict.deepEqual(await run(pc, 'grups', edit(await rowsOf(woItems, 'grups'), 'id-g1', { name: 'G1x' })), ERR('saveWriteFail'))
                 assert.strict.equal(ctl.hit, 1)
                 noLeakLong(logs, w)
-                assert.strict.equal(findLog(logs, 'refCascade-restored')[0].raw, 'failed to save data: id[*]')
-                assert.strict.equal(findLog(logs, 'updateGrups-error')[0].raw, 'failed to save data: id[*]')
+                assert.strict.ok(isBrief(findLog(logs, 'refCascade-restored')[0].err))
+                assert.strict.ok(isBrief(findLog(logs, 'updateGrups-error')[0].err))
             })
 
             it(`RW-422 writeWithCascade 直接(真 procOrm 產生錯誤), 引用端 id 為${w.tag} → 重新拋出之錯誤(取其 message／字串)與 srLog 皆不含 id 任何片段, 且為 failed to save data: id[*]`, async function() {
@@ -1669,7 +1678,7 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                 let plan = planRefChanges({ keyTable: 'grups', rowsOld, rowsNew, holdersOld })
                 assert.strict.ok(plan.changes.some((c) => c.id === w.id), '前提: 該長 id 使用者為引用端改寫列')
                 let { srLog, logs: logs2 } = mkSrLog()
-                let e = await writeWithCascade({ plan, holdersOld, woItems, procOrm: env.core.procOrm, userId: 'id-op', srLog, writeMain: async () => 'MAIN', secrets: env.core.secrets }).then(() => 'RESOLVED', (err) => err) //perm-run01: 原 mkProcOrm(ds, woItems) 改 env.core.procOrm(mkCore 之真 procOrm, 同一組替身表)
+                let e = await writeWithCascade({ plan, holdersOld, woItems, procOrm: env.core.procOrm, userId: 'id-op', srLog, writeMain: async () => 'MAIN' }).then(() => 'RESOLVED', (err) => err) //perm-run01: 原 mkProcOrm(ds, woItems) 改 env.core.procOrm(mkCore 之真 procOrm, 同一組替身表)
                 assert.strict.notEqual(e, 'RESOLVED')
                 let msg = (typeof e === 'string') ? e : e.message
                 assert.strict.equal(msg, 'failed to save data: id[*]')
@@ -1689,7 +1698,7 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
             assert.strict.deepEqual(await run(pc, 'grups', edit(await rowsOf(woItems, 'grups'), 'id-g1', { name: 'G1x' })), ERR('saveWriteFail'))
             assert.strict.equal(ctl.hit, 1)
             noLeakLong(logs, { id: A, secrets: ['PRIVATE', 'prefix]', 'y'.repeat(10), 'z'.repeat(10)] })
-            assert.strict.equal(findLog(logs, 'refCascade-restored')[0].raw, 'failed to save data: id[*], id[*]')
+            assert.strict.ok(isBrief(findLog(logs, 'refCascade-restored')[0].err))
         })
 
         it('RW-424 長 id 之截斷形式含 ] 而另一短 id 為其前綴(短 a]b 與長 a]bPRIVATE… 同時失敗)→ 兩個 id[...] 皆遮罩(只用通則正則會殘留 b]PRIVATE…)', async function() {
@@ -1702,16 +1711,16 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
             assert.strict.equal(ctl.hit, 1)
             let s = JSON.stringify(logs)
             assert.strict.ok(!s.includes('PRIVATE') && !s.includes('c'.repeat(10)) && !s.includes('a]b'), `srLog 不得含任何 id 片段: ${s.slice(0, 300)}`)
-            assert.strict.equal(findLog(logs, 'refCascade-restored')[0].raw, 'failed to save data: id[*], id[*]')
-            assert.strict.equal(findLog(logs, 'updateGrups-error')[0].raw, 'failed to save data: id[*], id[*]')
+            assert.strict.ok(isBrief(findLog(logs, 'refCascade-restored')[0].err))
+            assert.strict.ok(isBrief(findLog(logs, 'updateGrups-error')[0].err))
         })
 
         //(e) 補償本身失敗(雙重故障)
-        //rawRestore: 補償錯誤原文須入 srLog.rawRestore(e1／e3 為注入之 reject 字樣; e2 為逐筆 ok:0, 無例外文字, 只要求非空)
+        //errRestore: 補償錯誤之型別摘要入 srLog.errRestore(不寫原文; e1 為整批 reject 之錯誤 → 摘要、e3 為 reject 字串 → '(string)'; e2 為逐筆 ok:0, 無例外, 固定詞彙 'save result ok:0')
         let DOUBLE = [
-            { id: 'e1', tag: '補償 save 整批 reject', mk: (w) => injectFault(w.users, 'save', { on: [2], mode: 'reject' }), cascaded: ['id-u1', 'id-u2', 'id-u3'], rawRestore: /simulated save reject #2/ },
-            { id: 'e2', tag: '補償 save 逐筆 ok:0(u1 還原失敗, u2／u3 已還原)', mk: (w) => injectFault(w.users, 'save', { on: [2], mode: 'ok0', ids: ['id-u1'] }), cascaded: ['id-u1'], rawRestore: /./ },
-            { id: 'e3', tag: '引用端寫入部分失敗(u3 ok:0, u1／u2 已寫)且補償 reject', mk: (w) => injectFault(w.users, 'save', { on: [1, 2], mode: 'mix' }), cascaded: ['id-u1', 'id-u2'], rawRestore: /simulated restore reject/ },
+            { id: 'e1', tag: '補償 save 整批 reject', mk: (w) => injectFault(w.users, 'save', { on: [2], mode: 'reject' }), cascaded: ['id-u1', 'id-u2', 'id-u3'], errRestore: (x) => isBrief(x) },
+            { id: 'e2', tag: '補償 save 逐筆 ok:0(u1 還原失敗, u2／u3 已還原)', mk: (w) => injectFault(w.users, 'save', { on: [2], mode: 'ok0', ids: ['id-u1'] }), cascaded: ['id-u1'], errRestore: (x) => x === 'save result ok:0' },
+            { id: 'e3', tag: '引用端寫入部分失敗(u3 ok:0, u1／u2 已寫)且補償 reject', mk: (w) => injectFault(w.users, 'save', { on: [1, 2], mode: 'mix' }), cascaded: ['id-u1', 'id-u2'], errRestore: (x) => x === '(string)' },
         ]
         //runDouble: 互換形狀(u1／u2／u3 三位引用端受影響); 引用端第 1 次 save 為級聯寫入、第 2 次為補償; 另令主體 save 失敗以觸發補償(e3 改以引用端寫入部分失敗觸發)
         let runDouble = async (f) => {
@@ -1745,22 +1754,20 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
             return { r, env, base, snapU, snapG }
         }
         for (let f of DOUBLE) {
-            it(`RW-411 ${f.id} 雙重故障: 補償失敗不得吞掉原錯誤之記錄——引起補償之原錯誤(ORM 之 failed to save／insert／delete data)須仍可自 srLog 查得(規則帳本 R-REF-CASCADE-01 規則 4: 後重新拋出原錯誤; 對外雖為 saveCascadePartial, 但原文須入 srLog 供稽核)`, async function() {
+            it(`RW-411 ${f.id} 雙重故障: 補償失敗不得吞掉原錯誤之記錄——引起補償之原錯誤須仍可自 srLog 查得其摘要 err(規則帳本 R-REF-CASCADE-01 規則 4: 後重新拋出原錯誤; 對外雖為 saveCascadePartial, 但原錯誤之類別摘要須入 srLog 供稽核; 2026-12-15 起不寫原文, D6)`, async function() {
                 let { r, env } = await runDouble(f)
                 assert.strict.deepEqual(r, ERR('saveCascadePartial'))
                 let s = JSON.stringify(env.logs)
-                assert.strict.ok(/failed to (save|insert|delete) data/.test(s), `原錯誤須記入 srLog(補償失敗不得吞掉原錯誤之記錄); srLog=${s.slice(0, 600)}`)
-                //refCascade-restore-error: raw 含原錯誤(遮罩後: 原文之 id[…] 為引用端 id, 一律 id[*]), rawRestore 含補償錯誤
+                //refCascade-restore-error: err 為原錯誤之摘要, errRestore 為補償錯誤之摘要或固定詞彙
                 let le = env.logs.find((l) => l.event === 'refCascade-restore-error')
                 assert.strict.ok(le, '應有 refCascade-restore-error')
-                assert.strict.ok(typeof le.raw === 'string' && /failed to (save|insert|delete) data/.test(le.raw), `raw 須含原錯誤, 實得 ${le.raw}`)
-                assert.strict.ok(typeof le.rawRestore === 'string' && f.rawRestore.test(le.rawRestore), `rawRestore 須含補償錯誤, 實得 ${le.rawRestore}`)
-                //不記引用端 id: log 內容(整份)不含引用端 id 字面(e3 之原錯誤文字本含 id[id-u3], 遮罩為 id[*])
+                assert.strict.ok(isBrief(le.err), `err 須為原錯誤之摘要(補償失敗不得吞掉原錯誤之記錄), 實得 ${le.err}`)
+                assert.strict.ok(f.errRestore(le.errRestore), `errRestore 須為補償錯誤之摘要或固定詞彙, 實得 ${le.errRestore}`)
+                assert.strict.ok(!('raw' in le) && !('rawRestore' in le), '不再有 raw／rawRestore 鍵')
+                assert.strict.ok(!/failed to (save|insert|delete) data/.test(s) && !s.includes('simulated'), `原文不得入 srLog; srLog=${s.slice(0, 600)}`)
+                //不記引用端 id: log 內容(整份)不含引用端 id 字面
                 for (let id of ['id-u1', 'id-u2', 'id-u3']) {
                     assert.strict.ok(!s.includes(id), `srLog 不得含引用端 id ${id}`)
-                }
-                if (f.id === 'e3') {
-                    assert.strict.ok(/id\[\*\]/.test(le.raw), `e3 之原錯誤含 id[…], 須遮罩為 id[*], 實得 ${le.raw}`)
                 }
             })
 
@@ -2831,7 +2838,7 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                     }
                     return 'MAIN'
                 }
-                let go = () => writeWithCascade({ plan, holdersOld, woItems, procOrm, userId: 'id-op', srLog, writeMain, secrets: getRawSecrets('replica') })
+                let go = () => writeWithCascade({ plan, holdersOld, woItems, procOrm, userId: 'id-op', srLog, writeMain })
                 return { calls, logs, plan, go }
             }
 
@@ -2841,7 +2848,7 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                 assert.strict.deepEqual(t.calls, [['main']])
                 assert.strict.deepEqual(t.logs, [])
                 let calls = []
-                let r = await writeWithCascade({ plan: null, holdersOld: [], woItems: {}, procOrm: async () => calls.push('procOrm'), userId: 'u', srLog: mkSrLog().srLog, writeMain: async () => 'M2', secrets: getRawSecrets('replica') })
+                let r = await writeWithCascade({ plan: null, holdersOld: [], woItems: {}, procOrm: async () => calls.push('procOrm'), userId: 'u', srLog: mkSrLog().srLog, writeMain: async () => 'M2' })
                 assert.strict.equal(r, 'M2')
                 assert.strict.deepEqual(calls, [])
             })
@@ -2876,8 +2883,8 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                 assert.strict.deepEqual(t.calls.map((c) => c[0]), ['procOrm', 'restore'])
             })
 
-            it('RW-724 補償 reject 或逐筆 ok:0 → 回 saveCascadePartial, 記 refCascade-restore-error(error; 帶 keyTable／holder／nHolders, 原錯誤 raw 與補償錯誤 rawRestore)', async function() {
-                for (let [restore, rawRestore] of [[async () => Promise.reject('RESTORE-FAIL'), 'RESTORE-FAIL'], [async (d) => d.map(() => ({ ok: 0, err: 'x' })), null]]) {
+            it('RW-724 補償 reject 或逐筆 ok:0 → 回 saveCascadePartial, 記 refCascade-restore-error(error; 帶 keyTable／holder／nHolders, 原錯誤摘要 err 與補償錯誤摘要 errRestore; 不寫原文)', async function() {
+                for (let [restore, errRestore] of [[async () => Promise.reject('RESTORE-FAIL'), '(string)'], [async (d) => d.map(() => ({ ok: 0, err: 'x' })), 'save result ok:0']]) {
                     let t = mk({ failMain: 'ORIG-ERR', restore })
                     let e = await t.go().then(() => 'RESOLVED', (err) => err)
                     assert.strict.equal(e, 'saveCascadePartial')
@@ -2885,42 +2892,38 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                     assert.strict.equal(l.length, 1)
                     assert.strict.equal(l[0].level, 'error')
                     assert.strict.deepEqual([l[0].keyTable, l[0].holder, l[0].nHolders], ['grups', 'users', 1])
-                    assert.strict.equal(l[0].raw, 'ORIG-ERR', '原錯誤原文入 raw(補償失敗不得吞掉原錯誤之記錄)')
-                    if (rawRestore !== null) {
-                        assert.strict.equal(l[0].rawRestore, rawRestore, '補償錯誤原文入 rawRestore')
-                    }
-                    else {
-                        assert.strict.ok(typeof l[0].rawRestore === 'string' && l[0].rawRestore !== '', '補償逐筆 ok:0 亦須註記 rawRestore(非空)')
-                    }
+                    assert.strict.equal(l[0].err, '(string)', '原錯誤之型別摘要入 err(補償失敗不得吞掉原錯誤之記錄)')
+                    assert.strict.equal(l[0].errRestore, errRestore, '補償錯誤之摘要或固定詞彙入 errRestore(逐筆 ok:0 亦須註記, 非空)')
+                    assert.strict.ok(!JSON.stringify(t.logs).includes('ORIG-ERR') && !JSON.stringify(t.logs).includes('RESTORE-FAIL'), '原文不入 srLog')
                     assert.strict.equal(t.logs.filter((x) => x.event === 'refCascade-restored').length, 0)
                 }
             })
 
-            it('RW-727 raw／rawRestore 遮罩: 原文中之 id[…](ORM 逐筆失敗訊息, 可能為引用端 id)一律記為 id[*], Error 取其 message, 其他值取 String(); refCascade-restored(warn)亦帶遮罩後之 raw', async function() {
-                //補償失敗: 兩者皆遮罩
+            it('RW-727 err／errRestore 為 getDiagBriefErr 摘要(不寫原文; 原文中之 id[…] 為引用端 id, 不入 srLog): Error → (Error)、字串 → (string)、其他值 → 型別摘要; refCascade-restored(warn)亦帶 err 摘要', async function() {
+                //補償失敗: 兩者皆為摘要
                 let t = mk({ failProcOrm: new Error('failed to save data: id[u1], id[user-2]'), restore: async () => Promise.reject(new Error('restore failed: id[u1]')) })
                 await t.go().then(() => null, () => null)
                 let le = t.logs.find((x) => x.event === 'refCascade-restore-error')
-                assert.strict.equal(le.raw, 'failed to save data: id[*], id[*]')
-                assert.strict.equal(le.rawRestore, 'restore failed: id[*]')
+                assert.strict.equal(le.err, '(Error)')
+                assert.strict.equal(le.errRestore, '(Error)')
                 assert.strict.ok(!JSON.stringify(t.logs).includes('u1') && !JSON.stringify(t.logs).includes('user-2'), 'log 不含引用端 id 字面')
-                //補償成功: warn 帶 raw
+                //補償成功: warn 帶 err 摘要
                 let t2 = mk({ failMain: 'main failed: id[u1]' })
                 await t2.go().then(() => null, () => null)
                 let lw = t2.logs.find((x) => x.event === 'refCascade-restored')
-                assert.strict.equal(lw.raw, 'main failed: id[*]')
-                assert.strict.ok(!JSON.stringify(t2.logs).includes('u1'))
-                //非字串非 Error: String()
+                assert.strict.equal(lw.err, '(string)')
+                assert.strict.ok(!JSON.stringify(t2.logs).includes('u1') && !JSON.stringify(t2.logs).includes('main failed'))
+                //非字串非 Error: 型別摘要
                 let t3 = mk({ failMain: 42, restore: async () => Promise.reject(null) })
                 await t3.go().then(() => null, () => null)
                 let l3 = t3.logs.find((x) => x.event === 'refCascade-restore-error')
-                assert.strict.equal(l3.raw, '42')
-                assert.strict.equal(l3.rawRestore, 'null')
+                assert.strict.equal(l3.err, '(number)')
+                assert.strict.equal(l3.errRestore, '(null)')
             })
 
             //外審 sol 增量 D1: 引用端 id 含 ']' 者, 先以已知引用端 id 之完整字面遮罩再套通則
             for (let w of WEIRD_IDS) {
-                it(`RW-418 writeWithCascade 直接單元: 引用端 id 為 ${JSON.stringify(w.id)} → 引用端階段之錯誤(字串與 Error 兩形)重新拋出前完整遮罩, 同一 id 出現多次皆遮罩, raw 亦遮罩, 整份 log 不含個資片段`, async function() {
+                it(`RW-418 writeWithCascade 直接單元: 引用端 id 為 ${JSON.stringify(w.id)} → 引用端階段之錯誤(字串與 Error 兩形)重新拋出前完整遮罩, 同一 id 出現多次皆遮罩, srLog 只寫摘要, 整份 log 不含個資片段`, async function() {
                     let holdersOld = [{ id: w.id, cgrups: J({ A: OR }), userIdUpdate: 'u0', timeUpdate: 't0' }]
                     let noLeak = (x) => {
                         let s = JSON.stringify(x)
@@ -2932,7 +2935,7 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                     let t1 = mk({ holdersOld, failProcOrm: `failed to save data: id[${w.id}]` })
                     let e1 = await t1.go().then(() => 'RESOLVED', (err) => err)
                     assert.strict.equal(e1, 'failed to save data: id[*]')
-                    assert.strict.equal(t1.logs.find((x) => x.event === 'refCascade-restored').raw, 'failed to save data: id[*]')
+                    assert.strict.equal(t1.logs.find((x) => x.event === 'refCascade-restored').err, '(string)')
                     //Error
                     let orig = new Error(`failed to save data: id[${w.id}]`)
                     let t2 = mk({ holdersOld, failProcOrm: orig })
@@ -2944,12 +2947,12 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                     //同一 id 出現兩次(只遮罩第一個命中者會殘留)
                     let t3 = mk({ holdersOld, failProcOrm: `failed to save data: id[${w.id}], id[${w.id}]` })
                     assert.strict.equal(await t3.go().then(() => 'RESOLVED', (err) => err), 'failed to save data: id[*], id[*]')
-                    //補償亦失敗: raw／rawRestore 皆遮罩
+                    //補償亦失敗: err／errRestore 皆為摘要
                     let t4 = mk({ holdersOld, failProcOrm: `failed to save data: id[${w.id}]`, restore: async () => Promise.reject(new Error(`restore failed: id[${w.id}]`)) })
                     assert.strict.equal(await t4.go().then(() => 'RESOLVED', (err) => err), 'saveCascadePartial')
                     let le = t4.logs.find((x) => x.event === 'refCascade-restore-error')
-                    assert.strict.equal(le.raw, 'failed to save data: id[*]')
-                    assert.strict.equal(le.rawRestore, 'restore failed: id[*]')
+                    assert.strict.equal(le.err, '(string)')
+                    assert.strict.equal(le.errRestore, '(Error)')
                     for (let t of [t1, t2, t3, t4]) {
                         noLeak(t.logs)
                     }
@@ -2963,7 +2966,7 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                 let hs = [{ id: 'a]b', cgrups: J({ A: OR }) }, { id: 'c]d', cgrups: J({ A: OR }) }]
                 let t1 = mk({ holdersOld: hs, plan: planA2B(hs), failProcOrm: 'failed to save data: id[a]b], id[c]d]' })
                 assert.strict.equal(await t1.go().then(() => 'RESOLVED', (err) => err), 'failed to save data: id[*], id[*]')
-                assert.strict.equal(t1.logs.find((x) => x.event === 'refCascade-restored').raw, 'failed to save data: id[*], id[*]')
+                assert.strict.equal(t1.logs.find((x) => x.event === 'refCascade-restored').err, '(string)')
             })
 
             //已知 id 互為前綴(a 與 a]b): 錯誤文字 id[a]b] 中, 較短之 id[a] 字面為其子字串; 若先以較短者遮罩則殘留 b](引用端 id 之後半段)——須先遮罩較長者
@@ -2973,7 +2976,8 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                     let t2 = mk({ holdersOld: hp, plan: planA2B(hp), failProcOrm: 'failed to save data: id[a]b]' })
                     let e2 = await t2.go().then(() => 'RESOLVED', (err) => err)
                     assert.strict.equal(e2, 'failed to save data: id[*]', `實得 ${e2}`)
-                    assert.strict.equal(t2.logs.find((x) => x.event === 'refCascade-restored').raw, 'failed to save data: id[*]', 'log 之 raw 亦須完整遮罩')
+                    assert.strict.equal(t2.logs.find((x) => x.event === 'refCascade-restored').err, '(string)', 'log 只寫摘要, 不含 id 片段')
+                    assert.strict.ok(!JSON.stringify(t2.logs).includes('b]'), 'log 不含 id 後半段')
                 })
             }
 
@@ -3035,8 +3039,9 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                 let orig4 = new Error('main: id[id-g1]')
                 let t5 = mk({ failMain: orig4 })
                 assert.strict.equal(await t5.go().then(() => 'RESOLVED', (err) => err), orig4, '主體階段之 Error 為同一物件')
-                //log 之 raw 恆遮罩(兩階段皆然)
-                assert.strict.equal(t4.logs.find((x) => x.event === 'refCascade-restored').raw, 'failed to save data: id[*]')
+                //log 只寫摘要(兩階段皆然; 主體階段之錯誤原文亦不入 srLog)
+                assert.strict.equal(t4.logs.find((x) => x.event === 'refCascade-restored').err, '(string)')
+                assert.strict.ok(!JSON.stringify(t4.logs).includes('id-g1'), '主體階段之群組 id 亦不入 srLog')
                 assert.strict.ok(!JSON.stringify(t1.logs).includes('private-holder-id') && !JSON.stringify(t2.logs).includes('private-holder-id'))
             })
 

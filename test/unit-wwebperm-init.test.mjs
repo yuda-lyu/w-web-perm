@@ -98,13 +98,15 @@ describe('unit-wwebperm-init (已移除設定之 fail-fast、資料通道授權�
     })
 
     //R-INIT-01: 建構期錯誤記 srLog(key 為 event 與 msg)
-    it('INIT-002 三鍵之拒絕記 srLog event WWebPerm-init-error(msg 為原文)', async function() {
+    //D6/R-LOG-01(ADR-053): msg 只寫 getDiagBriefErr 摘要(`(Error)`), 不寫錯誤原文
+    it('INIT-002 三鍵之拒絕記 srLog event WWebPerm-init-error(msg 為 getDiagBriefErr 摘要)', async function() {
         let fdLog = path.join(fdTmp, 'logs-init-002')
         let rs = runChild([{ k: 'useCheckUser', v: true, url: path.join(fdTmp, 'db-init-002'), logFd: fdLog }])
         assert.strict.ok(rs[0].threw, JSON.stringify(rs))
         let o = await waitLogEvent(fdLog, 'WWebPerm-init-error')
         assert.strict.ok(o, 'srLog 應有 WWebPerm-init-error')
-        assert.strict.ok(String(o.msg).startsWith('opt.useCheckUser has been removed'), `msg 應為原文, 實得 ${o.msg}`)
+        assert.strict.equal(o.msg, '(Error)', `msg 應為 getDiagBriefErr 摘要, 實得 ${o.msg}`)
+        assert.strict.ok(!JSON.stringify(o).includes('has been removed'), 'srLog 此事件不得含錯誤原文(D6)')
     })
 
     //R-ORM-03: 可執行碼不得讀取或轉交三鍵(spec 作廢紀錄與 JSDoc 不在可執行碼內)

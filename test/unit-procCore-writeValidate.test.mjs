@@ -238,14 +238,16 @@ describe('unit-procCore-writeValidate (寫入前驗證與寫入失敗回 key, AD
 
     // ===== R-ORM-02: ORM 原文不外送, 寫入失敗回 saveWriteFail, 原文入 srLog =====
 
-    it('WV-ERR-001 ORM save 逐筆失敗 → saveWriteFail(非 procOrm 英文原文), srLog 記原文', async function() {
+    //D6/R-LOG-01(ADR-053): srLog 之 raw 退場, 只記 key 與 getDiagBriefErr 摘要(err), 不寫原文
+    it('WV-ERR-001 ORM save 逐筆失敗 → saveWriteFail(非 procOrm 英文原文), srLog 記 key 與 err 摘要(不含原文)', async function() {
         let { woItems, pc, logs } = createEnv({ targets: { saveIds: ['T1'] } })
         let rows = (await woItems.targets.select()).sort((a, b) => a.order - b.order)
         rows[0].description = 'changed'
         let r = await run(pc, 'targets', rows)
         assert.strict.deepEqual(r, { ok: false, v: 'saveWriteFail' })
         let e = logs.find((l) => l.level === 'error' && l.event === 'updateTargets-error')
-        assert.strict.ok(e && e.msg === 'saveWriteFail' && String(e.raw).includes('failed to save data'), `srLog 須記 key 與原文, 實得 ${JSON.stringify(e)}`)
+        assert.strict.ok(e && e.msg === 'saveWriteFail' && /^\((string|Error)( \w+)?\)$/.test(e.err), `srLog 須記 key 與 err 摘要, 實得 ${JSON.stringify(e)}`)
+        assert.strict.ok(!('raw' in e) && !JSON.stringify(e).includes('failed to save data'), `srLog 不得含 raw 鍵與錯誤原文, 實得 ${JSON.stringify(e)}`)
     })
 
     it('WV-ERR-002 ORM insert 整批失敗 → saveWriteFail', async function() {

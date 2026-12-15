@@ -390,3 +390,17 @@
 - **『在出貨清單內』不等於『可依賴』**: `test/tools/` 隨包後, 工具閉包 `list.has(f)` 擋不住對 `test/` 之依賴; 須對閉包內每個檔明確斷言不在 `test/`、`spec/` 之下(變異證明: 同一變異於舊斷言仍綠、新斷言紅)。
 - **`.npmignore` 排除 `test` 會連 `test/tools/` 一起排除**: 規格原則 4 要求 `test/tools/` 一律不排除; 寫法 `/test/*` 加 `!/test/tools/`(npm 實測 `npm pack --dry-run` 生效, `test/` 僅餘 `test/tools/` 26 檔); 每條排除項須以註解註明屬第 1 或第 2 條。
 - **文件改動可使全文掃描型測試紅**: 他輪(Gitea #48)在 sgud 寫入單獨之舊稱而 `unit-roleName` RN-S3 紅; 新增文字一律直接寫『系統管理者』, 不在文件內寫出單獨之詞(連盤點指令的樣式字面值也不行, 前一字不是『系統』即命中); 盤點指令見 R-ROLE-NAME-01(以碼點寫樣式)。
+
+## 伺服器日誌依 D6 整理、自寫遮罩函數退場(2026-12-15 pl207〔任務 20261215170300〕; 帳本 R-LOG-01／02／03; ADR-053; 報告 `dnow/20261215170300/agent-out/pl207-修正報告.md`)
+
+- **改站點前先 Grep 測試內釘住 log 形狀者**: 本輪第一次全套 unit 7 紅全是舊形狀被釘住(`raw` 鍵、`secrets` 參數、`from: from`、init 之 msg 原文、`err: undefined` 鍵); 改 `raw`→`err` 前以 `raw|rawRestore|msgForLog|maskRaw|secrets` 與事件名 Grep `test/` 即可一次列出, 先改寫測試再跑全套(全域 Step 2 第 6 點)。
+- **「log 不含某值」要真寫入再讀檔, 不只攔替身**: `srLogInit({ logFd: <test/_tmp 下專用夾>, logInterval: 'hr' })` 取得真 srLog, 寫完 `await srLog.clear()`(刷出並關閉, 之後不可再寫)後讀 `*.log` 逐行 `JSON.parse`; `afterEach` 對每案之 log 全文掃一次「資料值哨兵」「雙向覆寫字元」「一筆紀錄恰一行」「皆有 event 與 time」(統計只認這兩鍵), 各案再做針對性斷言。記憶體副本之 `undefined` 鍵在 JSON 會消失, 比對鍵是否存在以讀回之物件為準。
+- **子行程真後端＋marker 檔故障注入**(`test/tools/srLogChild.mjs`): 要驗路由層(hapi)與連線閘之 log, 需真後端; 資料庫夾放 `test/_tmp/` 自建 LMDB、埠 8563, 以 marker 檔讓 ORM 層於下一次呼叫拋「含欄位值之錯誤」(`WOrmFault`), 不改被測碼; 此類 api 測試不寫庫內版控資料, 但 `unit-e2e-lifecycle` 之 LC-004 會把它判為違規 → 於 `ISOLATED_NO_WRITE` 具名登記理由。
+- **掃描型守門與行為測試分工**: 掃描(AST, `srLogArgsScan`)擋「新增站點把未經處置之值放進 srLog 引數」, 行為測試擋「實際落檔內容」; 鏡像根變異時分列兩欄, 兩者各自轉紅才算被殺。`fun-staLogs` 之 `err` 加回與檔名未經輪替檔名檢查, 行為測試(SW-016)以注入之 `scanFiles`／`scanTableFiles` 回報失敗即可觸發(列表檔含非輪替檔名、不可能之日期與小時、副檔名大小寫變體), 兩條掃描路徑各自斷言; 注入點(`opt.scanFiles`、`opt.scanTableFiles`、`opt.srLog`)使這類只在「讀檔失敗」時才寫之站點不需真的製造讀檔失敗。
+- **期望值先實跑一次再釘**: SW-015 初稿依讀碼推論 syncCore 寫入失敗之 `err` 為 `(Error…)`, 實為 `(string)`(寫入層已把資料庫錯誤收斂為固定鍵字串再拋); 結果鍵站點之摘要視「收到的值是字串或 Error」而異, 測試用 `^\((Error|string)` 之形狀而不釘單一值, 並以「訊息原文不得出現」為主斷言。
+- **`maskDiagText` 不遮裸權杖**: 只遮 `Bearer …`、`token=…` 等有上下文之形; 一串無標記之 32 字元十六進位不會被遮。請求端字串落檔前仍走 `logText`(單行化限長加上述形遮蔽), 真正之權杖不可進入 srLog 引數(以 SW-013 釘住形、以掃描守門擋變數)。
+- **console 權杖行與舊 `safeCtl` 之差異**: wsemi `maskDiagToken` 另把 Cf 格式字元(如零寬空白)換成 `?`, 舊 `safeCtl` 不換; 只影響 console 之權杖摘要行(行為改變清單)。
+- **結果鍵不可無條件照記**: 上游偶以字串 reject 夾帶資料庫訊息或資料值, 故 `logResKey` 先以形狀(英數字起頭、以英數字或 `_ . : - [ ]` 結尾(不得為空白)、其間 `_ . : - [ ]` 與空白、至多 128 字元)判定才照記, 其餘給 `getDiagBriefErr` 摘要; 第一輪鏡像根變異(拿掉形狀檢查)存活, 因既有案之 reject 值皆為 key 形 → 補 SW-014 以信箱、姓名、等號、斜線、換行、超長之字串逐一斷言。
+- **變異驗證存活之處理**: 24 項首輪存活 1(M19)、只被守門殺 1(M07, 外部同步寫入失敗之 `err`)→ 各補 SW-014、SW-015 後轉為被行為測試殺死; 工具(`mutcheck`)只變異 `src/`, 本輪自寫鏡像根驅動(複製 `server/`、`src/`、測試與其輔助, 先證未改基準全綠, 單點變異後逐一還原並比對雜湊)。
+- **Write／Edit 之 `\uXXXX` 會被解碼**: 測試內雙向覆寫字元一律寫 `\u{202E}` 形(帶花括號者不被解碼), 寫入後 Grep 回驗; 否則檔內變成字元本身而照常執行, 亦無警告。
+- **private-guard(本機路徑)順手改寫**: 本輪動過之檔內舊有之以磁碟機代號開頭之主控根絕對路徑, 一律改為 `<主控根>/…`(腳本逐檔回報命中數, 改完 Grep 回驗)。

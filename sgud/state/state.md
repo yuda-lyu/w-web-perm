@@ -2,6 +2,20 @@
 
 本檔記本套件**當前已開發功能之最新狀態**;與規則帳本(`sgud/rule/rulebook.md`,藍圖)比對即知尚未做到者,接續工作先讀此檔.2026-10-22 主控遷移為 sgud 配置時建立,先移入原帳本之「已知缺口 / 待辦」;**各功能之完成狀態整理為下一次派工之待辦**(主責 agent 依規則帳本各節之「狀態」行與近期報告彙整至本檔).
 
+## 近期進度(2026-12-15 pl207〔任務 20261215170300〕: 伺服器日誌(srLog)內容依跨套件規格 D6 整理、自寫遮罩函數退場改用 wsemi 共用函數; 修正輪＝單輪,未發布,待主控複審與全套)
+
+> 報告 `pl207-修正報告.md`(主控任務 20261215170300 之 agent-out); 帳本 R-LOG-01／R-LOG-02／R-LOG-03(`rulebook_security.md`)、ADR-053(`spec/設計要點與取捨.md`; 取代 ADR-023／040／045／046／047／051 中與 log 內容有關之敘述, 各舊則已加註); 回饋 `sgud/feedback/feedback.md` 第 18～20 列.
+
+- **現況(完成)**:
+  - **自寫遮罩退場**: 刪除 `server/maskLog.mjs`、`server/maskRaw.mjs` 與其測試(`unit-maskLog`、`unit-maskRaw`、`api-maskRaw`、`tools/maskRawChild`); 日誌內容之單一處理點為 `server/srLog.mjs`(`logText`、`logResKey`、`logMsgKey` 與選項 `LOG_TEXT_OPT`、`LOG_ERR_OPT`, 皆由 ≥2 個 wsemi 函數加本套件固定選項組成, 非轉手包裝); 其餘站點直接引用 wsemi `maskDiagToken`／`maskDiagText`／`maskDiagCtrl`／`maskDiagHttpUrl`／`getDiagBriefErr`／`getDiagShape`; 自 procCore／syncCore／writeWithCascade／createRouteResult 移除 `secrets` 參數. 退場 Grep(src、server、test、toolg、根目錄腳本)程式碼 0 處(測試內之註解與守門之字面值為歷史說明或反向斷言).
+  - **日誌內容(D6)**: 114 個 srLog 站點逐站判定(表在報告): `raw`／`rawRestore` 改 `err`／`errRestore`(`getDiagBriefErr` 摘要, 資料庫錯誤給 `codes`、`nested`); procCore 重複列之 `value` 移除(只寫欄位名 `key` 與列號 `row`); 請求端字串(`from`、IP、`origin`、`referer`、`keyTable`、資料通道之 `userId`／`tableName`／`methodName`)經 `logText`(單行化、256 字元; 陣列與物件只給形狀); 結果鍵經形狀檢查(`RE_RES_KEY`)才照記; init 與連線閘之 msg 改摘要或固定鍵; `fun-staLogs` 不再帶 `err`; cascadeWrite 之 `holder`(固定表名)原文, 引用端列主鍵(`maskId`/`holderIds` 為補償還原之拒絕值契約 RW-722/723/728/729, 與 log 無關)不寫.
+  - **統計**: 只依 `event` 與 `time`(R-STA-01), 事件名一個未改; `unit-srLogStats` 驗新舊 log 混存之計數相同.
+  - **守門與測試**: `test/tools/srLogArgsScan.mjs`(與 w-web-sso 逐字相同)＋`unit-srLogArgsGuard`(站點數釘住、盲點自測、植入違規轉紅); 真寫入: `unit-srLogWrite`(SW-001～015)、`api-srlog-noleak`(子行程真後端＋marker 檔故障注入, 埠 8563; LC-004 豁免已登記於 `unit-e2e-lifecycle` 之 `ISOLATED_NO_WRITE`)、`unit-consoleMask`(console 權杖行接線).
+  - **README**: 新節〈伺服器日誌(srLog): 寫入內容、保留與殘餘風險〉與 Upgrade Notes 第一則.
+- **驗證**: 見報告(變異驗證以鏡像根＋單點變異 24 項, 全被行為測試或守門殺死; 非 e2e 全套結果與外審見報告). `mutcheck` 只變異 `src/`, 本輪改動在 `server/` 與 `test/`, 故不適用(回饋第 19 列).
+- **未做／已知限制**: ①e2e 本輪不跑(主控於發布後跟跑); ②殘餘風險(寫入 README): 結果鍵之形狀檢查通過者照記(英數字與 `_ . : - [ ]` 組成之上游字串, 若夾帶資料值而形狀恰符則會入檔)、`/api/getPermUserInfor` 之查詢參數 `userId`(`mappingBy` 為 id 時為外部使用者 id, 為 email／name 時為內部 id)為請求端字串, 單行化限長後原文落檔、保留期由專案方負責; ③`db/wperm/*/data.mdb`、`lock.mdb` 為測試與服務啟動所改寫之受版控檔, 不還原.
+- **待辦**: 主控複審並隨全庫連動發布; 發布後 e2e 跟跑.
+
 ## 近期進度(2026-11-26 m667c3〔任務 20261126180310, 排程第 667 項 w-web-perm 部分〕: wsemi 1.9.80 列舉函數第 2 參數改 `opt`, 統計日誌掃描明給 `{ levelLimit: 1 }`; 修正輪＝單輪,未發布,待主控複審)
 
 > 報告 `m667c3-修正報告.md`(主控任務 20261126180310 之 agent-out); 帳本 R-FS-LEVEL-01(`rulebook_mechanism.md`)、e2e 對照表新增一列(`rulebook_testscope.md`); 回饋 `sgud/feedback/feedback.md` 第 16～17 列.

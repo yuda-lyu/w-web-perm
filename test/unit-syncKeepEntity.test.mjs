@@ -347,9 +347,10 @@ describe('unit-syncKeepEntity (外部同步缺 cpemis／crules 鍵保留, run08)
 
         it('SITE-KE-002 記錄事件之 field 為 keyAssign(不再寫死 cgrups); nConflict 之 reason 恆為 identityConflict(mappingBy 固定 id, users 不再有 mapKeyConflict); 只帶表名／來源／欄位／筆數／原因(不含值)', function() {
             let c = code()
-            assert.strict.ok(/if \(kr\.nKeep > 0\) \{\s*srLog\.info\(\{ event: 'syncAndReplaceTabs-keepAssign', keyTable, from, field: keyAssign, n: kr\.nKeep \}\)\s*\}/.test(c), 'info 事件')
-            assert.strict.ok(/if \(kr\.nSkip > 0\) \{\s*srLog\.warn\(\{ event: 'syncAndReplaceTabs-keepAssign-skip', keyTable, from, field: keyAssign, n: kr\.nSkip, reason: 'notKeepable' \}\)\s*\}/.test(c), 'notKeepable warn')
-            assert.strict.ok(/if \(kr\.nConflict > 0\) \{\s*srLog\.warn\(\{ event: 'syncAndReplaceTabs-keepAssign-skip', keyTable, from, field: keyAssign, n: kr\.nConflict, reason: 'identityConflict' \}\)/.test(c), 'conflict warn')
+            //D6/R-LOG-01(ADR-053): from 為請求本文之來源名稱(使用端自填), 以 fromLog(logText: 單行化並限長)寫入
+            assert.strict.ok(/if \(kr\.nKeep > 0\) \{\s*srLog\.info\(\{ event: 'syncAndReplaceTabs-keepAssign', keyTable, from: fromLog, field: keyAssign, n: kr\.nKeep \}\)\s*\}/.test(c), 'info 事件')
+            assert.strict.ok(/if \(kr\.nSkip > 0\) \{\s*srLog\.warn\(\{ event: 'syncAndReplaceTabs-keepAssign-skip', keyTable, from: fromLog, field: keyAssign, n: kr\.nSkip, reason: 'notKeepable' \}\)\s*\}/.test(c), 'notKeepable warn')
+            assert.strict.ok(/if \(kr\.nConflict > 0\) \{\s*srLog\.warn\(\{ event: 'syncAndReplaceTabs-keepAssign-skip', keyTable, from: fromLog, field: keyAssign, n: kr\.nConflict, reason: 'identityConflict' \}\)/.test(c), 'conflict warn')
         })
 
     })

@@ -569,8 +569,9 @@ describe('unit-syncKeep (外部同步保留指派欄與來源鍵重編偵測, F-
 
             it('SITE-SK-002 nSkip>0 記 warn 事件 syncAndReplaceTabs-keepAssign-skip, 只帶表名／來源／欄位／筆數／原因(不含值); nKeep>0 之 info 事件仍在', function() {
                 let c = code()
-                assert.strict.ok(/if \(kr\.nSkip > 0\) \{\s*srLog\.warn\(\{ event: 'syncAndReplaceTabs-keepAssign-skip', keyTable, from, field: keyAssign, n: kr\.nSkip, reason: 'notKeepable' \}\)\s*\}/.test(c), 'warn 事件之條件與欄位(field 為 keyAssign, run08 起三表共用)')
-                assert.strict.ok(/if \(kr\.nKeep > 0\) \{\s*srLog\.info\(\{ event: 'syncAndReplaceTabs-keepAssign', keyTable, from, field: keyAssign, n: kr\.nKeep \}\)\s*\}/.test(c), 'info 事件仍在')
+                //D6/R-LOG-01(ADR-053): from 為請求本文之來源名稱(使用端自填), 以 fromLog(logText: 單行化並限長)寫入
+                assert.strict.ok(/if \(kr\.nSkip > 0\) \{\s*srLog\.warn\(\{ event: 'syncAndReplaceTabs-keepAssign-skip', keyTable, from: fromLog, field: keyAssign, n: kr\.nSkip, reason: 'notKeepable' \}\)\s*\}/.test(c), 'warn 事件之條件與欄位(field 為 keyAssign, run08 起三表共用; from 經 fromLog)')
+                assert.strict.ok(/if \(kr\.nKeep > 0\) \{\s*srLog\.info\(\{ event: 'syncAndReplaceTabs-keepAssign', keyTable, from: fromLog, field: keyAssign, n: kr\.nKeep \}\)\s*\}/.test(c), 'info 事件仍在')
             })
 
         })

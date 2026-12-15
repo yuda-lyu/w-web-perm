@@ -358,7 +358,8 @@ describe('unit-ormDiag-init (WOrm 建構拋出含連線憑證之錯誤: 拋出�
         }
     })
 
-    it('ORMDIAG-303 srLog 之 WServOrm-init-error 有記錄且全文不含密碼與帳密串', function() {
+    //D6/R-LOG-01(ADR-053): 錯誤原文不入 srLog, msg 只寫 getDiagBriefErr 之摘要(此處為 `(Error)`, 不含 'connect failed' 等 message 內容)
+    it('ORMDIAG-303 srLog 之 WServOrm-init-error 有記錄(msg 為 getDiagBriefErr 摘要)且全文不含密碼、帳密串與錯誤原文', function() {
         let objs = logText.split(/\r?\n/).map((ln) => {
             try {
                 return JSON.parse(ln)
@@ -369,7 +370,8 @@ describe('unit-ormDiag-init (WOrm 建構拋出含連線憑證之錯誤: 拋出�
         }).filter((o) => o !== null)
         let o = objs.find((x) => x.event === 'WServOrm-init-error')
         A.ok(o, `srLog 應有 WServOrm-init-error, 實得事件 ${JSON.stringify(objs.map((x) => x.event))}`)
-        A.ok(String(o.msg).includes('connect failed'), `msg 應保留非憑證之原文, 實得 ${o.msg}`)
+        A.equal(o.msg, '(Error)', `msg 應為 getDiagBriefErr 摘要, 實得 ${o.msg}`)
+        A.ok(!logText.includes('connect failed'), 'srLog 全文不得含錯誤原文(D6)')
         for (let s of [SEC.password, 'Ssl8kLm3', `${SEC.username}:${SEC.password}`]) {
             A.ok(!logText.includes(s), `srLog 全文不得含 ${s}`)
         }

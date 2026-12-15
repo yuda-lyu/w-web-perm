@@ -1,6 +1,7 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import clearXSS from 'wsemi/src/clearXSS.mjs'
 import genIDSeq from 'wsemi/src/genIDSeq.mjs'
 import ltdtmapping from 'wsemi/src/ltdtmapping.mjs'
@@ -12,11 +13,11 @@ import { findDupIndex, findKeyOtherFrom, withTabLocks, mapKeyOf, checkMapKeyBatc
 import { checkCascadePlan, writeWithCascade } from './cascadeWrite.mjs'
 import { markHasKey, keepAssignOnMissing, keepAssignByEntity, countSrcKeyRenumber } from './syncKeep.mjs'
 import { toOutKey, isRowObj } from './procCore.mjs'
-import { checkRawSecrets, rawOfErr } from './maskRaw.mjs'
+import { logText, logResKey, LOG_ERR_OPT } from './srLog.mjs'
 
 
 //外部匯入(外部同步)之核心: 依外部自訂之來源鍵 srcKey 於表鎖內做差異同步(perm-run03 範圍二; 使用者 2026-10-22 裁示原則 11、2026-10-23 裁示不提供呼叫端相容;
-//規格(真理源) C:\opensrcOper\dspec\外部匯入之定義與機制.md 第 3～10 節; 規則帳本 R-IMPORT-01).
+//規格(真理源) <主控根>/dspec/外部匯入之定義與機制.md 第 3～10 節; 規則帳本 R-IMPORT-01).
 //由 WWebPerm.mjs 之 POST /syncAndReplaceTabs 呼叫; 獨立成模組以便注入 ORM 替身做單元測試(寫入中途失敗之補償、鎖、配對).
 //
 //語意: 本文 { from, rows }, rows＝該 from 之完整清單; 每列帶外部自訂之 srcKey(同一 from 內唯一且穩定), 不得帶 id(內部主鍵由本系統產生).
@@ -67,12 +68,10 @@ let KEY_ASSIGN = { users: 'cgrups', grups: 'cpemis', pemis: 'crules', targets: n
  * @param {Object} p.srLog 輸入 srLog
  * @param {String} [p.mappingBy='id'] 輸入使用者對應鍵('id'｜'email'｜'name')
  * @param {Boolean} [p.cascadeRename=true] 輸入改名是否連帶更新引用
- * @param {Object} p.secrets 輸入 maskRaw.getRawSecrets(url) 之結果(必帶, 缺即 TypeError; 直接呼叫 woItems 之 ORM 錯誤原文入 srLog 之 raw 前移除連線憑證, R-ORM-DIAG-02)
  * @returns {Object} 回傳 { syncAndReplaceTabs(userId, inp, keyTable), getSyncWarns() }
  */
-function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascadeRename = true, secrets }) {
-
-    checkRawSecrets(secrets, 'syncCore')
+//srLog: 只寫欄位名、列號、筆數、固定詞彙與 getDiagBriefErr 摘要, 不寫資料值與 ORM 錯誤原文; 請求本文之來源名稱 from 單行化並限長(logText)後才寫(跨套件規格〈診斷輸出與遮罩〉D6, R-LOG-01)
+function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascadeRename = true }) {
 
 
     //syncWarns: 外部同步「同一 from 同名異 srcKey」(疑似來源鍵重編)之提示登錄(記憶體, 重啟即清; 主控定案: 不加開關, 記 warn log 並使頁面可提示):
@@ -99,26 +98,27 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
         //有改名或刪除而須改寫引用端時, 於內層依階層再取引用端表之鎖(R-REF-CASCADE-01、R-WRITE-LOCK-02). 外部匯入為不帶基準之寫入(以外部為主, 原則 5): 取表鎖但不比對基準
         return await withTabLocks(lockTabs, [keyTable], async () => {
 
-            let logErr = (msg, extra = {}) => srLog.error({ event: 'syncAndReplaceTabs-error', msg, keyTable, ...extra })
+            let logError = (msg, extra = {}) => srLog.error({ event: 'syncAndReplaceTabs-error', msg, keyTable, ...extra })
 
             //from
             let from = get(inp, 'from', '')
             if (!isestr(from)) {
-                logErr('invalidFrom')
+                logError('invalidFrom')
                 return Promise.reject(`invalidFrom`)
             }
+            let fromLog = logText(from) //請求本文之來源名稱(使用端自填): 單行化並限長後才寫 srLog
 
             //rows: 空批次拒收(清空某來源須另以明確操作, 防誤清源, ADR-008)
             let rowsIn = get(inp, 'rows', [])
             if (!isearr(rowsIn)) {
-                logErr('invalidRows')
+                logError('invalidRows')
                 return Promise.reject(`invalidRows`)
             }
 
             //各列須為非空物件(規則帳本 R-ORM-05, 與後台整表寫入共用 isRowObj)
             let kBadRow = rowsIn.findIndex((v) => !isRowObj(v))
             if (kBadRow >= 0) {
-                logErr('invalidRows', { reason: 'rowInvalid', from, row: kBadRow })
+                logError('invalidRows', { reason: 'rowInvalid', from: fromLog, row: kBadRow })
                 return Promise.reject(`invalidRows`)
             }
 
@@ -126,19 +126,19 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             //仍送 id 者多為舊呼叫方式(以 id 代 srcKey), 先提示移除 id, 再提示補 srcKey
             let kId = rowsIn.findIndex((v) => hasOwn(v, 'id'))
             if (kId >= 0) {
-                logErr('idNotAllowed', { from, row: kId, field: 'id' })
+                logError('idNotAllowed', { from: fromLog, row: kId, field: 'id' })
                 return Promise.reject(`idNotAllowed`)
             }
 
             //srcKey 必填(規格第 5 節): 缺、空白、非字串、過長、含標記 → srcKeyInvalid; 同批重複 → srcKeyDuplicate; 皆整批拒收、零寫入
             let kSrc = rowsIn.findIndex((v) => !isSrcKey(v.srcKey))
             if (kSrc >= 0) {
-                logErr('srcKeyInvalid', { from, row: kSrc, field: 'srcKey' })
+                logError('srcKeyInvalid', { from: fromLog, row: kSrc, field: 'srcKey' })
                 return Promise.reject(`srcKeyInvalid`)
             }
             let kSrcDup = findDupIndex(rowsIn, 'srcKey')
             if (kSrcDup >= 0) {
-                logErr('srcKeyDuplicate', { from, row: kSrcDup, field: 'srcKey' })
+                logError('srcKeyDuplicate', { from: fromLog, row: kSrcDup, field: 'srcKey' })
                 return Promise.reject(`srcKeyDuplicate`)
             }
 
@@ -160,14 +160,14 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             if (keyName !== null) {
                 let kName = rows.findIndex((v) => !isestr(get(v, keyName)))
                 if (kName >= 0) {
-                    logErr('invalidRows', { reason: 'nameInvalid', from, row: kName, field: keyName })
+                    logError('invalidRows', { reason: 'nameInvalid', from: fromLog, row: kName, field: keyName })
                     return Promise.reject(`invalidRows`)
                 }
 
                 //群組／權限名稱唯一(F-02, 規則帳本 R-NAME-UNIQ-01): 本批內 name 精確 === 重複整批拒收(他 from／後台列已使用者見下方 nameOtherFrom)
                 let kDup = findDupIndex(rows, 'name')
                 if (kDup >= 0) {
-                    logErr('invalidRows', { reason: 'nameDuplicate', from, row: kDup, field: 'name' })
+                    logError('invalidRows', { reason: 'nameDuplicate', from: fromLog, row: kDup, field: 'name' })
                     return Promise.reject(`invalidRows`)
                 }
             }
@@ -176,7 +176,7 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             if (keyTable === 'users') {
                 let mk = checkMapKeyBatch(rows, mappingBy)
                 if (mk !== null) {
-                    logErr('invalidRows', { reason: mk.reason, from, row: mk.k, field: mappingBy })
+                    logError('invalidRows', { reason: mk.reason, from: fromLog, row: mk.k, field: mappingBy })
                     return Promise.reject(`invalidRows`)
                 }
             }
@@ -185,7 +185,7 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             let ve = validateRowsBeforeWrite(rows)
             if (ve !== null) {
                 let key = (ve.reason === 'htmlMarkup') ? 'htmlMarkupNotAllowed' : 'invalidRows'
-                logErr(key, { reason: ve.reason, from, row: ve.k, field: ve.field })
+                logError(key, { reason: ve.reason, from: fromLog, row: ve.k, field: ve.field })
                 return Promise.reject(key)
             }
 
@@ -195,9 +195,8 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
                 rsAll = await woItems[keyTable].select()
             }
             catch (err) {
-                let raw = rawOfErr(err, secrets) //ORM 原文移除連線憑證後才入 log(R-ORM-DIAG-02)
                 let key = toOutKey(err, 'anUnexpectedErrorOccurred')
-                logErr(key, { raw, from, step: 'select' })
+                logError(key, { err: getDiagBriefErr(err, LOG_ERR_OPT), from: fromLog, step: 'select' }) //ORM 原文不寫, 只寫摘要(D6)
                 return Promise.reject(key)
             }
             let objs = rsAll.filter((r) => r !== null && typeof r === 'object')
@@ -210,7 +209,7 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             if (keyOther !== null) {
                 let kOther = findKeyOtherFrom(rows, objs, from, keyOther, { onlyActive: keyTable === 'users' })
                 if (kOther >= 0) {
-                    logErr('invalidRows', { reason: (keyTable === 'users') ? 'mapKeyOtherFrom' : 'nameOtherFrom', from, row: kOther, field: keyOther })
+                    logError('invalidRows', { reason: (keyTable === 'users') ? 'mapKeyOtherFrom' : 'nameOtherFrom', from: fromLog, row: kOther, field: keyOther })
                     return Promise.reject('invalidRows')
                 }
             }
@@ -222,7 +221,7 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             if (keyTable === 'users' && mapKeyOf(mappingBy) === null) {
                 let dClash = findLoginIdClashDetail([...others, ...rows], (r, k) => k >= others.length)
                 if (dClash !== null) {
-                    logErr('loginIdCollision', { reason: (dClash.kind === 'otherFrom') ? 'srcKeyOtherFrom' : 'srcKeyIsAdminId', from, row: dClash.k - others.length, field: 'srcKey' })
+                    logError('loginIdCollision', { reason: (dClash.kind === 'otherFrom') ? 'srcKeyOtherFrom' : 'srcKeyIsAdminId', from: fromLog, row: dClash.k - others.length, field: 'srcKey' })
                     return Promise.reject('loginIdCollision')
                 }
             }
@@ -234,7 +233,7 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             for (let r of sameFrom) {
                 if (isestr(r.srcKey)) {
                     if (oldBySrc.has(r.srcKey)) {
-                        logErr('srcKeyConflict', { reason: 'dupInDb', from })
+                        logError('srcKeyConflict', { reason: 'dupInDb', from: fromLog })
                         return Promise.reject('srcKeyConflict')
                     }
                     oldBySrc.set(r.srcKey, r)
@@ -245,7 +244,7 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             }
             for (let k of oldBySrc.keys()) {
                 if (legacyById.has(k)) { //同一 srcKey 被兩個庫內列主張(一個已有 srcKey、一個以 id 主張): 與庫內重複 srcKey 同屬庫內資料異常, 不論本批是否帶該鍵一律拒收(外審 sol#2)
-                    logErr('srcKeyConflict', { reason: 'claimTwice', from })
+                    logError('srcKeyConflict', { reason: 'claimTwice', from: fromLog })
                     return Promise.reject('srcKeyConflict')
                 }
             }
@@ -268,7 +267,7 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
                 }
                 if (keyTable === 'targets') {
                     if (usedIds.has(rows[k].id)) {
-                        logErr('invalidRows', { reason: 'idTaken', from, row: k, field: 'srcKey' }) //標的名稱(id)已被其他來源或後台列使用: 與他 from 同鍵(R-SYNC-01 精神)
+                        logError('invalidRows', { reason: 'idTaken', from: fromLog, row: k, field: 'srcKey' }) //標的名稱(id)已被其他來源或後台列使用: 與他 from 同鍵(R-SYNC-01 精神)
                         return Promise.reject('invalidRows')
                     }
                     idOf.push(rows[k].id)
@@ -293,13 +292,13 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
                 let kr = (keyTable === 'users') ? keepAssignOnMissing({ rows: rowsKeep, hasKey: hasAssign, rowsOldSameFrom: sameFrom, mappingBy, isKeepable }) : keepAssignByEntity({ rows: rowsKeep, hasKey: hasAssign, rowsOldSameFrom: sameFrom, key: keyAssign, cascadeRename, isKeepable })
                 rowsKeep = kr.rows
                 if (kr.nKeep > 0) {
-                    srLog.info({ event: 'syncAndReplaceTabs-keepAssign', keyTable, from, field: keyAssign, n: kr.nKeep })
+                    srLog.info({ event: 'syncAndReplaceTabs-keepAssign', keyTable, from: fromLog, field: keyAssign, n: kr.nKeep })
                 }
                 if (kr.nSkip > 0) {
-                    srLog.warn({ event: 'syncAndReplaceTabs-keepAssign-skip', keyTable, from, field: keyAssign, n: kr.nSkip, reason: 'notKeepable' })
+                    srLog.warn({ event: 'syncAndReplaceTabs-keepAssign-skip', keyTable, from: fromLog, field: keyAssign, n: kr.nSkip, reason: 'notKeepable' })
                 }
                 if (kr.nConflict > 0) {
-                    srLog.warn({ event: 'syncAndReplaceTabs-keepAssign-skip', keyTable, from, field: keyAssign, n: kr.nConflict, reason: 'identityConflict' }) //改名而引用不跟著改、或 users 登入對應鍵矛盾(email／name 被改或為別列持有): 指派不移轉而清空(收嚴須附提示; 不含個資值)
+                    srLog.warn({ event: 'syncAndReplaceTabs-keepAssign-skip', keyTable, from: fromLog, field: keyAssign, n: kr.nConflict, reason: 'identityConflict' }) //改名而引用不跟著改、或 users 登入對應鍵矛盾(email／name 被改或為別列持有): 指派不移轉而清空(收嚴須附提示; 不含個資值)
                 }
             }
 
@@ -355,13 +354,13 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
                     let nRenum = countSrcKeyRenumber(sameFrom, rows)
                     setSyncWarn(keyTable, from, nRenum)
                     if (nRenum > 0) {
-                        srLog.warn({ event: 'syncAndReplaceTabs-srcKeyRenumber', keyTable, from, n: nRenum })
+                        srLog.warn({ event: 'syncAndReplaceTabs-srcKeyRenumber', keyTable, from: fromLog, n: nRenum })
                     }
                 }
             }
 
             let result = { nAdd: adds.length, nUpdate: upds.length, nDel: dels.length, nSame }
-            let info = () => srLog.info({ event: 'syncAndReplaceTabs-diff', keyTable, from, userId, ...result, nMigrate })
+            let info = () => srLog.info({ event: 'syncAndReplaceTabs-diff', keyTable, from: fromLog, userId, ...result, nMigrate })
 
             //無任何變更: 零寫入(冪等; 表之基準不變)
             if (adds.length === 0 && upds.length === 0 && dels.length === 0) {
@@ -401,10 +400,10 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
                         okUndo = false
                     }
                     if (!okUndo) {
-                        srLog.error({ event: 'syncAndReplaceTabs-restore-error', msg: 'saveWriteFail', keyTable, from, userId, nAdd: adds.length, nUpdate: upds.length, nDel: dels.length })
+                        srLog.error({ event: 'syncAndReplaceTabs-restore-error', msg: 'saveWriteFail', keyTable, from: fromLog, userId, nAdd: adds.length, nUpdate: upds.length, nDel: dels.length })
                         return Promise.reject('saveWriteFail')
                     }
-                    srLog.warn({ event: 'syncAndReplaceTabs-restored', keyTable, from, userId, nAdd: adds.length, nUpdate: upds.length, nDel: dels.length })
+                    srLog.warn({ event: 'syncAndReplaceTabs-restored', keyTable, from: fromLog, userId, nAdd: adds.length, nUpdate: upds.length, nDel: dels.length })
                     return Promise.reject(err)
                 }
             }
@@ -412,15 +411,14 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             //doWrite: ORM／I/O 失敗之原文只入 srLog, 外部應用收 saveWriteFail(規則帳本 R-ORM-02); 引用端先寫、失敗補償還原(cascadeWrite.mjs)
             let doWrite = async (plan, holdersOld) => {
                 try {
-                    await writeWithCascade({ plan, holdersOld, woItems, procOrm, userId, srLog, writeMain, secrets })
+                    await writeWithCascade({ plan, holdersOld, woItems, procOrm, userId, srLog, writeMain })
                 }
                 catch (err) {
-                    let raw = rawOfErr(err, secrets)
                     let key = toOutKey(err)
                     if (key === 'saveCascadePartial') {
                         key = 'saveWriteFail' //引用端補償失敗(雙重故障): 同步端點之固定錯誤契約為 saveWriteFail(規格 §5.6); 引用端懸空由 cascadeWrite 之 refCascade-restore-error 供稽核(外審 sol#3)
                     }
-                    logErr(key, { raw, from })
+                    logError(key, { err: getDiagBriefErr(err, LOG_ERR_OPT), from: fromLog })
                     return Promise.reject(key)
                 }
                 info()
@@ -436,16 +434,15 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
                         holdersOld = await woItems[holder].select()
                     }
                     catch (err) {
-                        let raw = rawOfErr(err, secrets)
                         let key = toOutKey(err, 'anUnexpectedErrorOccurred')
-                        logErr(key, { raw, from, step: 'select' })
+                        logError(key, { err: getDiagBriefErr(err, LOG_ERR_OPT), from: fromLog, step: 'select' })
                         return Promise.reject(key)
                     }
                     let plan = planRefChanges({ keyTable, rowsOld: rowsPlan.rowsOld, rowsNew: rowsPlan.rowsNew, holdersOld, opt: { cascadeRename } })
-                    let errPlan = plan.err !== null ? plan.err : checkCascadePlan(plan)
-                    if (errPlan !== null) {
-                        let key = (errPlan === 'htmlMarkupNotAllowed') ? 'htmlMarkupNotAllowed' : 'invalidRows'
-                        logErr(key, { reason: errPlan, from })
+                    let keyPlan = plan.err !== null ? plan.err : checkCascadePlan(plan)
+                    if (keyPlan !== null) {
+                        let key = (keyPlan === 'htmlMarkupNotAllowed') ? 'htmlMarkupNotAllowed' : 'invalidRows'
+                        logError(key, { reason: logResKey(keyPlan), from: fromLog }) //規劃失敗之原因鍵(本套件固定詞彙), 經形狀檢查才照記
                         return Promise.reject(key)
                     }
                     return await doWrite(plan, holdersOld)

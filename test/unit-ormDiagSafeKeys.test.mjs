@@ -4,20 +4,19 @@
 //       含白名單外之鍵(password、巢狀物件等)之安全摘要經它轉寫, srLog 只收到 SAFE_KEYS 內之鍵與恆保留之 errType、errCode.
 //  [R2] w-serv-orm 實際產出之診斷(以本套件既有之 ORM 失敗情境觸發)經此轉接後鍵不被丟失: 與「不帶 safeKeys 之同一轉接器」逐情境比對, 兩者之 srLog 記錄全同.
 //  [R3] 本套件不 import w-serv-orm 之診斷內部檔(getDiagBrief 等; 1.1.23 起 getDiagBrief.mjs 為內部檔且已刪 getUrlSecrets); 除公開入口外之深層匯入須逐一登錄(KNOWN_DEEP), 新增者判紅.
-//  [R4] server/maskRaw.mjs 之秘密清單由 wsemi getDiagSecrets({ conns: [url] }) 產生(取代 w-serv-orm 之 getUrlSecrets), 判準與 w-serv-orm 同為該 wsemi 函數.
-//受測: server/WWebPerm.mjs 之 WServOrm 建構行(經 test/tools/siteFunLog.mjs 取其 funLog 運算式原文重建, 非測試自寫接線)、server/maskRaw.mjs、w-serv-orm 1.1.23 之真 WServOrm＋替身資料表.
-//SK-S*: 靜態不變式; SK-W*: 接線行為(R1、R2); SK-M*: 秘密清單(R4).
-//跑法(需測試鎖): node C:/opensrcOper/tools/quiet-run.mjs --lock --name safekeys -- npx mocha test/unit-ormDiagSafeKeys.test.mjs --timeout 60000
+//  [R4] (2026-12-15 pl207 改) 本套件已無「已知秘密清單」機制: srLog 不再寫後端與資料庫之錯誤原文(只寫 getDiagBriefErr 摘要, 跨套件規格 D6, R-LOG-01), 故不再需以 getDiagSecrets 導出連線憑證之遮罩清單;
+//       原 server/maskRaw.mjs 與其 getRawSecrets 退場, 本檔 SK-M* 改守「server/ 不再匯入 getDiagSecrets」(防舊機制回流).
+//受測: server/WWebPerm.mjs 之 WServOrm 建構行(經 test/tools/siteFunLog.mjs 取其 funLog 運算式原文重建, 非測試自寫接線)、w-serv-orm 1.1.23 之真 WServOrm＋替身資料表.
+//SK-S*: 靜態不變式; SK-W*: 接線行為(R1、R2); SK-M*: 無秘密清單機制(R4).
+//跑法(需測試鎖): node <主控根>/tools/quiet-run.mjs --lock --name safekeys -- npx mocha test/unit-ormDiagSafeKeys.test.mjs --timeout 60000
 import fs from 'fs'
 import path from 'path'
 import assert from 'assert'
 import { fileURLToPath } from 'url'
 import genDiagFunLog from 'wsemi/src/genDiagFunLog.mjs'
-import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
 import WServOrm from 'w-serv-orm/src/WServOrm.mjs'
 import { SAFE_KEYS } from 'w-serv-orm/src/safeKeys.mjs'
 import ds from '../src/schema/index.mjs'
-import { getRawSecrets } from '../server/maskRaw.mjs'
 import { mkTable, mkSrLog } from './tools/unitOrm.mjs'
 import { sourceLines, blankStrings } from './tools/srcScan.mjs'
 import { mkSiteFunLog, getSiteExpr } from './tools/siteFunLog.mjs'
@@ -26,26 +25,27 @@ const A = assert.strict
 const projRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ALWAYS = ['errType', 'errCode'] //wsemi genDiagFunLog 恆保留之鍵(不列於 SAFE_KEYS)
 
+//walk: 目錄下全部 .mjs／.js(略過 node_modules、_tmp)
+let walk = (fd) => {
+    let out = []
+    for (let e of fs.readdirSync(fd, { withFileTypes: true })) {
+        let fp = path.join(fd, e.name)
+        if (e.isDirectory()) {
+            if (e.name !== 'node_modules' && e.name !== '_tmp') {
+                out.push(...walk(fp))
+            }
+        }
+        else if (/\.(mjs|js)$/.test(e.name)) {
+            out.push(fp)
+        }
+    }
+    return out
+}
+
 
 describe('unit-ormDiagSafeKeys-sites (靜態不變式: 公開入口與 w-serv-orm 內部檔之匯入)', function() {
     this.timeout(60000)
 
-    //walk: 目錄下全部 .mjs／.js(略過 node_modules、_tmp)
-    let walk = (fd) => {
-        let out = []
-        for (let e of fs.readdirSync(fd, { withFileTypes: true })) {
-            let fp = path.join(fd, e.name)
-            if (e.isDirectory()) {
-                if (e.name !== 'node_modules' && e.name !== '_tmp') {
-                    out.push(...walk(fp))
-                }
-            }
-            else if (/\.(mjs|js)$/.test(e.name)) {
-                out.push(fp)
-            }
-        }
-        return out
-    }
     let rel = (fp) => path.relative(projRoot, fp).split(path.sep).join('/')
 
     //deepImports: 檔案內可執行碼之 import … from 'w-serv-orm/src/<名>.mjs'(含 import 於同一行之多形態), 回傳 <名> 陣列
@@ -262,45 +262,26 @@ describe('unit-ormDiagSafeKeys-wire (本套件之 funLog: 白名單外之鍵丟�
 })
 
 
-describe('unit-ormDiagSafeKeys-secrets (server/maskRaw.mjs 之秘密清單 = wsemi getDiagSecrets({ conns: [url] }))', function() {
+describe('unit-ormDiagSafeKeys-secrets (本套件無「已知秘密清單」機制: srLog 只寫摘要, 不寫錯誤原文)', function() {
     this.timeout(60000)
 
-    const URLS = [
-        'mongodb://permuser:Zx9kQ2mLp7@db.example.com:27017/wperm',
-        'mongodb://u1:pw5678@h1:27017,h2:27018/db?authSource=admin&password=Qw12ErTy',
-        'postgres://dbuser:pw1234@db.example.com:5432/app',
-        'mssql://sa:Sq1P4ssw0rd@10.0.0.5:1433/perm',
-        './db',
-        'C:\\data\\permdb',
-        '/var/lib/perm/db',
-        '',
-    ]
-
-    //[R4] 與 wsemi 同一函數同一輸入同一結果
-    it('SK-M1 getRawSecrets(url) 與 getDiagSecrets({ conns: [url] }) 結果全同(detail、reject 兩份清單), 逐形態', function() {
-        for (let u of URLS) {
-            A.deepEqual(getRawSecrets(u), getDiagSecrets({ conns: [u] }), `url=${JSON.stringify(u)}`)
+    //[R4] server/ 全部可執行碼不匯入 getDiagSecrets(原 maskRaw.mjs 以之導出連線憑證之遮罩清單, 2026-12-15 退場)
+    it('SK-M1 server/ 不匯入 wsemi 之 getDiagSecrets, 無 getRawSecrets 之機制(防舊機制回流)', function() {
+        let bad = []
+        for (let fp of walk(path.join(projRoot, 'server'))) {
+            for (let l of sourceLines(fp, 'code')) {
+                if (/\bgetDiagSecrets\b|\bgetRawSecrets\b|\bcheckRawSecrets\b/.test(l.text)) {
+                    bad.push(`${path.relative(projRoot, fp)}:${l.no}`)
+                }
+            }
         }
+        A.deepEqual(bad, [], 'server/ 不得再有秘密清單機制')
     })
 
-    //[R4] D3 只遮憑證: 連線字串之密碼入 reject; 單獨帳號與儲存路徑不入 reject(同 w-serv-orm 對外錯誤值之判準)
-    it('SK-M2 連線字串之密碼入 reject 清單、單獨帳號不入; 儲存路徑形式(./db、絕對路徑)之 reject 清單為空', function() {
-        let s = getRawSecrets(URLS[0])
-        A.ok(s.reject.includes('Zx9kQ2mLp7'), '密碼須入 reject')
-        A.ok(s.reject.includes('permuser:Zx9kQ2mLp7'), '帳密並列須入 reject')
-        A.ok(!s.reject.includes('permuser'), '單獨帳號不入 reject(只入 detail)')
-        A.ok(s.detail.includes('permuser'))
-        for (let u of ['./db', 'C:\\data\\permdb', '/var/lib/perm/db']) {
-            A.deepEqual([...getRawSecrets(u).reject], [], `儲存路徑 ${u} 之 reject 清單須為空`)
-        }
-    })
-
-    //[R4] 站點: maskRaw.mjs 之匯入與呼叫
-    it('SK-M3 server/maskRaw.mjs 自 wsemi/src/getDiagSecrets.mjs 匯入 getDiagSecrets 並以 { conns: [url] } 呼叫, 不匯入 w-serv-orm 之任何檔', function() {
-        let ls = sourceLines(path.join(projRoot, 'server', 'maskRaw.mjs'), 'code')
-        A.ok(ls.some((l) => l.text.trim() === 'import getDiagSecrets from \'wsemi/src/getDiagSecrets.mjs\''))
-        A.ok(ls.some((l) => /return getDiagSecrets\(\{ conns: \[url\] \}\)/.test(l.text)))
-        A.deepEqual(ls.filter((l) => /\bw-serv-orm\b/.test(l.text)).map((l) => `:${l.no}`), [], 'maskRaw.mjs 不得匯入 w-serv-orm')
+    //[R4] 舊檔已刪
+    it('SK-M2 server/maskRaw.mjs 已刪除(退場), 不留轉手包裝', function() {
+        A.ok(!fs.existsSync(path.join(projRoot, 'server', 'maskRaw.mjs')))
+        A.ok(!fs.existsSync(path.join(projRoot, 'server', 'maskLog.mjs')))
     })
 
 })

@@ -1,6 +1,6 @@
 {
   "name": "w-web-perm",
-  "version": "1.1.107",
+  "version": "1.1.108",
   "description": "管理使用者、群組、權限與標的並供外部系統查詢權限之網站服務",
   "main": "dist/w-web-perm.umd.js",
   "dependencies": {
@@ -13,7 +13,7 @@
     "w-serv-orm": "^1.1.87",
     "w-syslog": "^1.0.102",
     "w-ui-loginout": "^1.0.99",
-    "wsemi": "^1.9.113"
+    "wsemi": "^1.9.115"
   },
   "devDependencies": {
     "@vue/cli-plugin-babel": "^5.0.8",

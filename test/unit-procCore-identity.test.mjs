@@ -34,7 +34,7 @@
 //  IDN-5xx 鎖 {取鎖軌跡 H 3 × {成功,拒收,無宣告改變引用拒收,無宣告不改變引用成功}, 連帶改名之階層, 被引用表只讀一次, 拒收後釋放, V14 人為延遲併發 5 組 × 2 方向, 四表隨機併發 60 輪}
 //  IDN-6xx 靜態與介面 {pickClientOpt, 站點計數與次序, 語系鍵〔含 saveIdentityRequired〕}
 //未測(刻意): 前端元件如何組宣告（見元件與 e2e）、真後端 RPC（見 api-identity）、外部同步入口對被引用表之改動（本檔以替身表直接改動模擬「他人」, 並行格以 updateGrups／updatePemis／updateTargets 真入口模擬）.
-//跑法: node C:/opensrcOper/tools/quiet-run.mjs --name idn -- node node_modules/mocha/bin/mocha.js --no-parallel test/unit-procCore-identity.test.mjs --timeout 180000 --exit
+//跑法: node <主控根>/tools/quiet-run.mjs --name idn -- node node_modules/mocha/bin/mocha.js --no-parallel test/unit-procCore-identity.test.mjs --timeout 180000 --exit
 import assert from 'assert'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -170,7 +170,7 @@ function createEnv(opt = {}) {
     let cst = cacheSt()
     let core = mkCore(ds, woItems)
     let lock = opt.lockOf ? opt.lockOf(core) : core.lock
-    let pc = proc(woItems, core.procOrm, { srLog, secrets: core.secrets, ...lock, lockSave: createLockSave(cst) }) //lockOf 回之物件不含 secrets(R-ORM-DIAG-02 必帶), 故另帶
+    let pc = proc(woItems, core.procOrm, { srLog, ...lock, lockSave: createLockSave(cst) })
     let env = { seed, woItems, logs, cst, core, pc }
     envs.push(env)
     return env

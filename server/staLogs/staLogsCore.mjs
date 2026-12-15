@@ -119,6 +119,11 @@ function genPlan(timeLength = 7, timeInterval = 'hr', opt = {}) {
 }
 
 
+//logNameOf: 寫入 srLog 之檔名. 只認 w-syslog 輪替檔名(YYYY-MM-DD.log 或 YYYY-MM-DDTHH.log, 由本套件之 srLog 寫入); 其餘檔名(他人放入 log 資料夾者; listFiles 對非預期檔名一律保留掃描, 檔名可能含帳號或信箱)只給固定詞(D6: 資料值不寫, R-LOG-01)
+let reLogName = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?:T(?:[01]\d|2[0-3]))?\.log$/
+let logNameOf = (name) => (typeof name === 'string' && reLogName.test(name)) ? name : '(other)'
+
+
 function listFiles(fdLog, tStart, fmt) {
 
     //vpfs, 只列 fdLog 下第 1 層 (wsemi 1.9.80 起列舉函數第 2 參數為 opt, 未給 opt.levelLimit 即窮舉全部層級, 故須明給 levelLimit: 1 以保留既有只掃第 1 層之語意)
@@ -445,7 +450,7 @@ async function run(plan, opt = {}) {
                     cacheDir.delete(f.name)
                 }
                 if (srLog && isfun(srLog.warn)) {
-                    srLog.warn({ event: 'fun-staLogs', key: 'staLogsFileSkipped', name: f.name, err })
+                    srLog.warn({ event: 'fun-staLogs', key: 'staLogsFileSkipped', name: logNameOf(f.name) }) //err(讀檔錯誤之訊息文字, 含檔案路徑)只回給呼叫端之 errors, 不寫 srLog(D6: 錯誤原文不寫; R-LOG-01)
                 }
             }
         }
@@ -607,7 +612,7 @@ async function staTable(opt = {}) {
     let { kp, errors } = await scanTableFilesFn(files.map((f) => ({ path: f.path, name: f.name })), nowMs)
     for (let e of errors) {
         if (srLog && isfun(srLog.warn)) {
-            srLog.warn({ event: 'fun-staLogs', key: 'staLogsFileSkipped', name: e.name, err: e.err })
+            srLog.warn({ event: 'fun-staLogs', key: 'staLogsFileSkipped', name: logNameOf(e.name) }) //同上, e.err 不寫 srLog
         }
     }
 

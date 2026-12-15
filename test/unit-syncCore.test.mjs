@@ -1,4 +1,4 @@
-//外部匯入核心(依來源鍵 srcKey 差異同步)單元測試: perm-run03 範圍二; 規格(真理源) C:\opensrcOper\dspec\外部匯入之定義與機制.md 第 3～10 節; 規則帳本 R-IMPORT-01.
+//外部匯入核心(依來源鍵 srcKey 差異同步)單元測試: perm-run03 範圍二; 規格(真理源) <主控根>/dspec/外部匯入之定義與機制.md 第 3～10 節; 規則帳本 R-IMPORT-01.
 //
 //受測: server/syncCore.mjs(POST /syncAndReplaceTabs 之核心). 依賴一律用真實實作——w-serv-orm 實例(mkCore: 真 procOrm／withTabLocks／guardWrite)、wsemi 驗證函數、
 //server/cascadeWrite.mjs(引用連帶寫入與補償)、server/procCore.mjs(I11 與後台存檔交錯)——僅資料表以記憶體替身(test/tools/unitOrm.mjs mkTable, 可注入失敗)取代 w-orm-lmdb.
@@ -69,7 +69,7 @@ describe('unit-syncCore (外部匯入依 srcKey 差異同步, perm-run03, R-IMPO
         let { srLog, logs } = mkSrLog()
         let cst = cacheSt()
         let core = mkCore(ds, woItems)
-        let sc = syncCore({ woItems, procOrm: core.procOrm, lockTabs: core.withTabLocks, srLog, mappingBy: opt.mappingBy || 'id', cascadeRename: opt.cascadeRename !== false, secrets: core.secrets })
+        let sc = syncCore({ woItems, procOrm: core.procOrm, lockTabs: core.withTabLocks, srLog, mappingBy: opt.mappingBy || 'id', cascadeRename: opt.cascadeRename !== false })
         let pc = autoDecl(proc(woItems, core.procOrm, { srLog, ...core.lock, lockSave: createLockSave(cst) }), woItems)
         let env = { seed, woItems, logs, cst, core, sc, pc }
         envs.push(env)

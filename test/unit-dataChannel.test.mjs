@@ -36,7 +36,7 @@ describe('unit-dataChannel (資料通道只開 select、ORM 原文不外送, ADR
         assert.strict.equal(logs[0].msg, 'cannotFindUserId')
     })
 
-    it('DCU-004 wrapOperOrm: 成功原樣回傳; ORM 拒絕(原文字串或 Error) → reject anUnexpectedErrorOccurred, 原文只入 srLog', async function() {
+    it('DCU-004 wrapOperOrm: 成功原樣回傳; ORM 拒絕(原文字串或 Error) → reject anUnexpectedErrorOccurred, srLog 只寫 getDiagBriefErr 摘要(2026-12-15 起不寫原文, D6)', async function() {
         let { srLog, logs } = mkSrLog()
         let ok = wrapOperOrm(async (u, t, m, i) => [{ u, t, m, i }], { srLog })
         assert.strict.deepEqual(await ok('id-u', 'targets', 'select', 'x'), [{ u: 'id-u', t: 'targets', m: 'select', i: 'x' }])
@@ -45,10 +45,36 @@ describe('unit-dataChannel (資料通道只開 select、ORM 原文不外送, ADR
             let r = await f('id-u', 'targets', 'select').then(() => 'resolved', (err) => err)
             assert.strict.equal(r, 'anUnexpectedErrorOccurred')
         }
-        assert.strict.deepEqual(logs.map((l) => [l.event, l.msg, l.raw, l.tableName, l.methodName]), [
-            ['operOrm-error', 'anUnexpectedErrorOccurred', 'failed to select data', 'targets', 'select'],
-            ['operOrm-error', 'anUnexpectedErrorOccurred', 'MDB_CORRUPTED', 'targets', 'select'],
+        assert.strict.deepEqual(logs.map((l) => [l.event, l.msg, l.err, l.tableName, l.methodName]), [
+            ['operOrm-error', 'anUnexpectedErrorOccurred', '(string)', 'targets', 'select'],
+            ['operOrm-error', 'anUnexpectedErrorOccurred', '(Error)', 'targets', 'select'],
         ])
+        assert.ok(!JSON.stringify(logs).includes('MDB_CORRUPTED') && !JSON.stringify(logs).includes('failed to select data'), '原文不得入 srLog')
+        assert.ok(logs.every((l) => !('raw' in l)), '不再有 raw 鍵')
+    })
+
+    //D6: 請求來源之字串(tableName、methodName、userId 皆來自資料通道之請求本文)寫入 srLog 前單行化並限長, 非字串只給形狀
+    it('DCU-005 authorizeExec／operOrm-error 之 userId、tableName、methodName 單行化(換行、雙向控制字元換 ? 或空白)並限長 256 字元, 非字串只給形狀', async function() {
+        let evil = 'a\nFORGED-LINE\u{202E}b'
+        let { srLog, logs } = mkSrLog()
+        createAuthorizeExec({ srLog })({ userId: 'id-u', tableName: evil, methodName: 'x'.repeat(400), input: [] })
+        let o = logs[0]
+        assert.strict.equal(o.tableName, 'a FORGED-LINE?b', '換行→空白, 雙向控制字元→?')
+        assert.ok(o.methodName.length <= 259 && o.methodName.endsWith('...'), `限長 256 並接 ...: ${o.methodName.length}`)
+        assert.ok([o.userId, o.tableName, o.methodName].every((s) => !/[\n\r\u{202E}]/u.test(s)), '無換行與雙向字元')
+        //非字串(陣列、物件、數字)只給形狀, 不原樣輸出
+        let { srLog: s2, logs: l2 } = mkSrLog()
+        createAuthorizeExec({ srLog: s2 })({ userId: '', tableName: ['SECRET-T'], methodName: { k: 'SECRET-M' }, input: [] })
+        assert.strict.equal(l2[0].tableName, '(array, length=1)')
+        assert.strict.equal(l2[0].methodName, '(keys: k)')
+        assert.ok(!JSON.stringify(l2).includes('SECRET'))
+        //operOrm-error 同規則
+        let { srLog: s3, logs: l3 } = mkSrLog()
+        let f = wrapOperOrm(async () => { throw new Error('SECRET-ERR') }, { srLog: s3 })
+        await f('id-u', evil, 'select').then(() => 0, () => 0)
+        assert.strict.equal(l3[0].tableName, 'a FORGED-LINE?b')
+        assert.strict.equal(l3[0].err, '(Error)')
+        assert.ok(!JSON.stringify(l3).includes('SECRET-ERR'))
     })
 
 })

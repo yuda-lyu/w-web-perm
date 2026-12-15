@@ -1,6 +1,6 @@
 //權杖不外洩之 API 層契約測試(W 契約 / M 契約; spec/設計要點與取捨.md ADR-023)。
 //通道: C1 HTTP 回應、C2 srLog(本次後端 logFd 內 time ≥ 本檔起點之各行)。
-//  C3 後端 stdout 不在 harness 可觀察範圍(e2e-setup 之 spawnSrv 丟棄 stdout), 由 unit-maskLog 之 SITE-* 靜態不變式守護, 並於 ADR-023 驗證段以探測實測。
+//  C3 後端 stdout 不在 harness 可觀察範圍(e2e-setup 之 spawnSrv 丟棄 stdout), 由 unit-consoleMask 之 SITE-* 靜態不變式守護, 並於 ADR-023 驗證段以探測實測。
 //測試權杖(srv.mjs, 非 production 才有):
 //  '{token-for-reject}'       → getUserByToken 以舊版 w-web-sso helper(≤1.1.4)之失敗形狀 reject: 字串含已代入權杖之完整網址(夾 SYNTH-SYS-SECRET-FOR-TEST 與所送權杖)
 //  '{token-for-verify-throw}' → getUserByToken 回 id-for-verify-throw; verifyClientUser / verifyAppUser 對其 throw Error('SYNTH-VERIFY-SECRET-FOR-TEST')
@@ -149,7 +149,7 @@ describe('api-tokenSafety', function() {
                 bad.push(`資料通道回應含 ${hits(r.raw).join(', ')}`)
             }
         }
-        //E7: 重複 token 參數(Hapi 解析為陣列) → 型別檢查拒, tokenNoPermission(其 console 通道由 unit-maskLog SITE-001 守護)
+        //E7: 重複 token 參數(Hapi 解析為陣列) → 型別檢查拒, tokenNoPermission(其 console 通道由 unit-consoleMask SITE-001 守護)
         for (let [name, url, opt] of entries(`token=${SECRET_Y1}&token=${SECRET_Y2}`)) {
             let r = await httpText(url, opt)
             if (r.json?.msg !== 'tokenNoPermission' || hits(r.text).length > 0) {

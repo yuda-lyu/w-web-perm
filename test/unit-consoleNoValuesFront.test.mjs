@@ -3,7 +3,7 @@
 //  2026-11-23 twp2(排程第 603 項): 摘要函數由原本地自有之 describeShape／describeErr(src/js/describeShape.mjs)改為 wsemi 共用函數(規格〈診斷輸出與遮罩〉D1 單一實作), 本地模組已刪.
 //CNVF-001 站點不變式: src/ 下(排除已於 SITE-NV-001 涵蓋之伺服端匯入閉包)每個可執行 console 呼叫之每個引數皆不印值
 //CNVF-002 範圍: 掃描範圍含前端進入檔、全部 .vue 元件與 src/js、src/plugins; 站點全集已盤點(CNVF-002 釘住各檔之站點數, 新增站點須先判定)
-//CNVF-003 單一實作: 前端與伺服端之摘要函數皆來自 wsemi(getDiagShape／getDiagBriefErr), 本地不得另寫 describeShape／describeErr／safeCtl 等價實作; 呼叫之檔須自 wsemi 匯入; wsemi 之依賴閉包不含 Node 內建模組(瀏覽器可載入)
+//CNVF-003 單一實作: 前端與伺服端之摘要函數皆來自 wsemi(getDiagShape／getDiagBriefErr), 本地不得另寫 describeShape／describeErr／safeCtl／maskTok／maskUrl 等價實作; 呼叫之檔須自 wsemi 匯入; wsemi 之依賴閉包不含 Node 內建模組(瀏覽器可載入)
 //CNVF-004 行為: 前端用之摘要不含值(以識別值植入使用者物件、授權字串、錯誤訊息逐一驗)
 //跑法: npx mocha test/unit-consoleNoValuesFront.test.mjs --timeout 60000
 import assert from 'assert'
@@ -164,10 +164,10 @@ describe('unit-consoleNoValuesFront (前端 console 不印資料值, 排程第 2
         }
     })
 
-    it('CNVF-003 摘要函數單一實作(wsemi getDiagShape／getDiagBriefErr, 規格 D1): 本地無 describeShape／describeErr／safeCtl 之定義或匯入; 呼叫之檔皆自 wsemi 匯入; wsemi 依賴閉包不含 Node 內建模組', function() {
+    it('CNVF-003 摘要函數單一實作(wsemi getDiagShape／getDiagBriefErr, 規格 D1): 本地無 describeShape／describeErr／safeCtl／maskTok／maskUrl 之定義或匯入; 呼叫之檔皆自 wsemi 匯入; wsemi 依賴閉包不含 Node 內建模組', function() {
         //①原本地模組(src/js/describeShape.mjs, 前端與伺服端共用)已刪, 不得復活
         A.ok(!fs.existsSync(path.join(projRoot, 'src', 'js', 'describeShape.mjs')), 'src/js/describeShape.mjs 已改用 wsemi 共用函數而刪除, 不得復活')
-        //②全部前後端可執行檔(src、server、srv.mjs): 無本地摘要函數之名稱(定義、匯入、呼叫皆無); safeCtl 只許在 server/maskLog.mjs(maskTok 露出字元之控制字元替換, wsemi 無等價之匯出函數), 且不匯出
+        //②全部前後端可執行檔(src、server、srv.mjs): 無本地摘要與遮罩函數之名稱(定義、匯入、呼叫皆無)
         let walkSrvDir = (d, out) => {
             for (let n of fs.readdirSync(d, { withFileTypes: true })) {
                 let fp = path.join(d, n.name)
@@ -192,8 +192,8 @@ describe('unit-consoleNoValuesFront (前端 console 不印資料值, 排程第 2
             if (/\b(describeShape|describeErr)\b/.test(code)) {
                 badLocal.push(`${r} 含 describeShape／describeErr`)
             }
-            if (/\bsafeCtl\b/.test(code) && r !== 'server/maskLog.mjs') {
-                badLocal.push(`${r} 含 safeCtl(只許 server/maskLog.mjs)`)
+            if (/\b(safeCtl|maskTok|maskUrl)\b/.test(code)) {
+                badLocal.push(`${r} 含自寫之遮罩函數名(safeCtl／maskTok／maskUrl 已於 2026-12-15 退場, 改直接用 wsemi 之 maskDiagToken／maskDiagHttpUrl)`)
             }
             if (/\b(function|const|let|var)\s+(getDiagShape|getDiagBriefErr)\b/.test(code)) {
                 badLocal.push(`${r} 自寫 getDiagShape／getDiagBriefErr`)
@@ -217,11 +217,8 @@ describe('unit-consoleNoValuesFront (前端 console 不印資料值, 排程第 2
         }
         A.deepEqual(badLocal, [], `摘要函數須為 wsemi 共用函數(單一實作, 規格 D1), 不得另寫等價實作:\n${badLocal.join('\n')}`)
         A.ok(nShape >= 10 && shapeFilesSrc >= 8 && nBrief >= 10, `接線檔數過少(掃描空轉?): getDiagShape ${nShape} 檔(src ${shapeFilesSrc})、getDiagBriefErr ${nBrief} 檔`)
-        //maskLog 之匯出: 只有 maskTok／maskUrl(摘要函數不再經此轉出)
-        let codeMask = sourceLines(path.join(projRoot, 'server', 'maskLog.mjs'), 'code').map((l) => l.text).join('\n')
-        let mExport = /\bexport\s*\{([^}]*)\}/.exec(codeMask)
-        A.ok(mExport, 'server/maskLog.mjs 須有 export { ... }')
-        A.deepEqual(mExport[1].split(',').map((s) => s.trim()).filter(Boolean), ['maskTok', 'maskUrl'], 'server/maskLog.mjs 只匯出 maskTok／maskUrl')
+        //自寫之遮罩模組已退場(2026-12-15 pl207): 權杖與網址之遮罩直接用 wsemi 之 maskDiagToken／maskDiagHttpUrl, 不留轉手包裝檔
+        A.ok(!fs.existsSync(path.join(projRoot, 'server', 'maskLog.mjs')), 'server/maskLog.mjs 已退場, 不得復活')
         //閉包(相對匯入): wsemi 之 getDiagShape、getDiagBriefErr(往下 _diagKit／_diagCodes／_pmMarkHandled); 不得靜態匯入 Node 內建模組
         let entries = [
             path.join(projRoot, 'node_modules', 'wsemi', 'src', 'getDiagShape.mjs'),

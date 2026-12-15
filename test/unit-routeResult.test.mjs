@@ -1,20 +1,19 @@
 //hapi 路由失敗結果之收斂(perm-run01 本輪; 規則帳本 R-ROUTE-MSG-01; 外審 sol#5 「hapi 路由失敗時回 ORM 原文」)
 //受測: server/routeResult.mjs(createRouteResult)
 //述語(RR-*): 路由以 pm2resolve 包裝核心, 失敗為 { state:'error', msg: 拒絕值 }; 拒絕值(Error 取 message)為已知語系鍵者原樣回傳; 其餘(ORM／I/O 原文、非鍵字串、非字串)一律改回 anUnexpectedErrorOccurred,
-//  原文只入 srLog(event 為路由之 -error、msg 為固定鍵、raw 為原文前 500 字); 成功與取消結果原樣回傳.
+//  srLog 只寫 wsemi getDiagBriefErr 之摘要(event 為路由之 -error、msg 為固定鍵、err 為錯誤類別摘要如 '(Error)'; 2026-12-15 pl207 起不寫原文, 跨套件規格 D6, R-LOG-01); 成功與取消結果原樣回傳.
+//  真實落檔之斷言見 unit-srLogWrite(本檔以替身 srLog 驗收斂與摘要之值).
 //跑法: npx mocha test/unit-routeResult.test.mjs --reporter list --timeout 30000
 import assert from 'assert'
 import createRouteResult from '../server/routeResult.mjs'
-import { getRawSecrets } from '../server/maskRaw.mjs'
 import procLang from '../server/procLang.mjs'
 
 const A = assert.strict
 
-//secrets: R-ORM-DIAG-02 必帶(srLog raw 移除連線憑證); 本檔之案例不涉憑證, 以儲存路徑形式之連線字串(reject 清單空)建立, 憑證遮罩見 unit-maskRaw
 let mk = () => {
     let logs = []
     let srLog = { error: (o) => logs.push(o) }
-    return { logs, rr: createRouteResult({ srLog, secrets: getRawSecrets('./db') }) }
+    return { logs, rr: createRouteResult({ srLog }) }
 }
 
 
@@ -34,10 +33,11 @@ describe('unit-routeResult (hapi 路由失敗結果之收斂, perm-run01 R-ROUTE
         }
     })
 
-    it('RR-002 ORM／I/O 原文(Error 或字串)一律改回 anUnexpectedErrorOccurred, 原文只入 srLog  [修前: r.msg = r.msg.message 回原文]', function() {
+    it('RR-002 ORM／I/O 原文(Error 或字串)一律改回 anUnexpectedErrorOccurred, srLog 只寫錯誤類別摘要、不寫原文  [修前: r.msg = r.msg.message 回原文; 2026-12-15 前 raw 鍵寫原文, 現改 err 鍵寫 getDiagBriefErr 摘要]', function() {
         let raws = ['MDB_NOTFOUND: No matching key/data pair found', 'ENOENT: no such file or directory, open \'C:\\secret\\db\\data.mdb\'', 'Cannot read properties of undefined (reading \'id\')', 'some raw string']
         for (let raw of raws) {
-            for (let msg of [new Error(raw), new TypeError(raw), raw]) {
+            //[訊息 → 預期之 err 摘要]: Error → (Error)、TypeError → (TypeError)、字串 → (string)
+            for (let [msg, brief] of [[new Error(raw), '(Error)'], [new TypeError(raw), '(TypeError)'], [raw, '(string)']]) {
                 let { logs, rr } = mk()
                 let r = rr({ state: 'error', msg }, 'api/getPerm-error')
                 A.deepEqual(r, { state: 'error', msg: 'anUnexpectedErrorOccurred' }, `原文不得回給呼叫者: ${raw}`)
@@ -45,22 +45,27 @@ describe('unit-routeResult (hapi 路由失敗結果之收斂, perm-run01 R-ROUTE
                 A.equal(logs.length, 1)
                 A.equal(logs[0].event, 'api/getPerm-error')
                 A.equal(logs[0].msg, 'anUnexpectedErrorOccurred')
-                A.equal(logs[0].raw, raw, '原文入 srLog')
+                A.equal(logs[0].err, brief, 'srLog 只寫摘要')
+                A.ok(!JSON.stringify(logs).includes(raw.slice(0, 12)), `原文不得入 srLog: ${raw}`)
+                A.ok(!('raw' in logs[0]), '不再有 raw 鍵')
             }
         }
     })
 
-    it('RR-003 非字串拒絕值(物件、數字、null、undefined)一律固定鍵; 原文轉字串入 srLog, 前 500 字', function() {
-        for (let msg of [{ code: 7, secret: 's3' }, 42, null, undefined, ['a'], true]) {
+    it('RR-003 非字串拒絕值(物件、數字、null、undefined)一律固定鍵; srLog 只寫型別摘要(不寫值、不寫物件鍵名之值)', function() {
+        for (let [msg, brief] of [[{ code: 7, secret: 's3' }, '(object 7)'], [42, '(number)'], [null, '(null)'], [undefined, '(undefined)'], [['a'], '(object)'], [true, '(boolean)']]) {
             let { logs, rr } = mk()
             let r = rr({ state: 'error', msg }, 'api/syncAndReplaceTabs-error')
             A.equal(r.msg, 'anUnexpectedErrorOccurred')
             A.equal(logs.length, 1)
-            A.equal(typeof logs[0].raw, 'string')
+            A.equal(logs[0].err, brief)
+            A.ok(!JSON.stringify(logs).includes('s3'), '物件之值不得入 srLog')
         }
+        //超長錯誤訊息: 摘要與長度無關(不寫訊息)
         let { logs, rr } = mk()
         rr({ state: 'error', msg: new Error('x'.repeat(2000)) }, 'e')
-        A.equal(logs[0].raw.length, 500, 'raw 截為前 500 字')
+        A.equal(logs[0].err, '(Error)')
+        A.ok(JSON.stringify(logs).length < 200, '摘要不隨訊息長度增長')
     })
 
     it('RR-004 成功與取消結果原樣回傳(同一物件)、不記 srLog; 非物件輸入原樣回傳', function() {
@@ -75,16 +80,18 @@ describe('unit-routeResult (hapi 路由失敗結果之收斂, perm-run01 R-ROUTE
         A.deepEqual(logs, [])
     })
 
-    it('RR-006 診斷字串化本身拋錯(null 原型物件、toString 非函數、會拋錯之 toString)時仍回固定鍵, srLog 記 [unprintable]  [外審 sol F08]', function() {
+    it('RR-006 null 原型物件、toString 非函數、會拋錯之 toString、已撤銷之 Proxy 皆不使收斂函數拋錯, 仍回固定鍵, srLog 記型別摘要  [外審 sol F08; 原診斷字串化 [unprintable] 之情境, 摘要函數永不拋錯]', function() {
         let nullProto = Object.create(null)
         let badToString = { toString: 0 }
         let throwingToString = { toString() { throw new Error('boom') } }
-        for (let msg of [nullProto, badToString, throwingToString]) {
+        let rv = Proxy.revocable({}, {})
+        rv.revoke()
+        for (let [msg, brief] of [[nullProto, '(object)'], [badToString, '(object)'], [throwingToString, '(object)'], [rv.proxy, '(Proxy)']]) {
             let { logs, rr } = mk()
             let r = rr({ state: 'error', msg }, 'api/getPerm-error')
             A.deepEqual(r, { state: 'error', msg: 'anUnexpectedErrorOccurred' })
             A.equal(logs.length, 1)
-            A.equal(logs[0].raw, '[unprintable]')
+            A.equal(logs[0].err, brief)
         }
     })
 

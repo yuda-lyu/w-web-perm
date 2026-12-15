@@ -5,8 +5,8 @@
 //  S2 D2「預設不輸出資料值」: 授權字串(使用者或外部應用寫入之 JSON5)與其解析結果之鍵為群組／權限／規則名(資料), 型別標示不列鍵名({ keys: false }, 輸出與修前同為只標型別).
 //  S3 盤點(派工〈主控已定〉3): 本地仍保留之「錯誤類別名稱擷取」限定於二處非 console 用途(SDK 之 reject message 契約、srLog 之 upstreamName 欄位), 新增者須先判定(DLS-013).
 //DLS-001／002／003 行為: 真函數 getUserRules 於授權字串解碼失敗時之 console 輸出(以識別值植入授權字串、其鍵與錯誤文字, 逐案驗輸出不含識別值且為預期之摘要; DLS-003 以鏡像根強制 cvKpToArr 之防禦分支)
-//DLS-010／011／013 靜態: 本地無 nameOfErr; 無 `(typeof …)` 字面值之產生者(maskLog 之 `${typeof …}` 為權杖遮罩 M 契約, 不在此列); 錯誤類別名稱擷取之檔限定於已判定者
-//跑法(需測試鎖): node C:/opensrcOper/tools/quiet-run.mjs --lock --name twp3 -- npx mocha test/unit-diagLocalSummary.test.mjs --timeout 120000
+//DLS-010／011／013 靜態: 本地無 nameOfErr; 無 `(typeof …)` 字面值之產生者(原自寫之 maskLog 之 `${typeof …}` 隨該檔於 2026-12-15 退場, 現全庫無樣板字串型別標示); 錯誤類別名稱擷取之檔限定於已判定者
+//跑法(需測試鎖): node <主控根>/tools/quiet-run.mjs --lock --name twp3 -- npx mocha test/unit-diagLocalSummary.test.mjs --timeout 120000
 import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
@@ -225,7 +225,7 @@ describe('unit-diagLocalSummary-static (本地摘要函數之盤點: 單一實�
     })
 
     //DLS-011: S1 無「(typeof …)」字面值之產生者: 可執行碼之字串或樣板字串內不得有 `(typeof `(原 mShare 之 `(typeof ${typeof c})`);
-    //  樣板字串之 `${typeof …}` 只允許在 server/maskLog.mjs(maskTok／maskUrl 對非字串回 `(${typeof x})`, 即 `(string)` 形式之單字型別, 權杖遮罩之 M 契約, 四 repo 一致, 不改)
+    //  樣板字串之 `${typeof …}` 於 2026-12-15 pl207 起全庫為 0(原只在自寫之 server/maskLog.mjs 之 maskTok／maskUrl, 該檔已退場, 權杖與網址之遮罩改用 wsemi 之 maskDiagToken／maskDiagHttpUrl)
     it('DLS-011-no-typeof-literal-producers', function() {
         let bad = []
         let kept = []
@@ -243,7 +243,7 @@ describe('unit-diagLocalSummary-static (本地摘要函數之盤點: 單一實�
             }
         }
         A.deepEqual(bad, [], `不得產生 '(typeof …)' 字面值(型別標示一律 wsemi getDiagShape):\n${bad.join('\n')}`)
-        A.deepEqual(kept, ['server/maskLog.mjs', 'server/maskLog.mjs'], `樣板字串內之 \${typeof …} 限於 server/maskLog.mjs 之 maskTok／maskUrl 兩處(M 契約); 實得 ${kept}`)
+        A.deepEqual(kept, [], `樣板字串內不得有 \${typeof …}(型別標示一律 wsemi getDiagShape／maskDiagToken); 實得 ${kept}`)
     })
 
     //DLS-013: S3 「錯誤類別名稱擷取」(以 err.name／get(err, 'name')／cause.code／constructor.name 自錯誤值取名稱或代碼並輸出)之檔限定於已判定者;

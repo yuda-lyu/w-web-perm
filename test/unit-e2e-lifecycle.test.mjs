@@ -186,9 +186,10 @@ describe('unit-e2e-lifecycle (e2e 檔 DB 收尾對稱, R-E2E-ISO-01)', function(
     let callsName = (code, name) => new RegExp(`\\b${name}\\(`).test(code)
 
     //只「觸碰」同步端點而不建立外部列夾具之檔(perm 修正輪 20261031023204): 自起子行程後端於 test/_tmp 專屬資料夾(不經共用後端、不 import api-setup), 對同步端點只送被拒絕之請求(請求本體驗證失敗), 零寫入,
-    //故無外部列夾具可收尾; 先例 api-maskRaw 之 MASKRAW-104 曾因此廢止(本檔之 payload 站點須經同步端點才觸發, 不廢止, 改以明列豁免並以下列條件把關)
+    //故無外部列夾具可收尾; 先例: 以子行程自有資料夾之 api 測試曾有經同步端點觸發之案, 因此廢止(本檔之 payload 站點須經同步端點才觸發, 不廢止, 改以明列豁免並以下列條件把關)
     let ISOLATED_NO_WRITE = {
         'api-consoleNoValues.test.mjs': '請求本體(payload)驗證失敗之 console 站點須經 /syncAndReplaceTabs 觸發; 後端為子行程自有資料夾, 只送被拒絕之請求, 零寫入',
+        'api-srlog-noleak.test.mjs': 'srLog 不洩漏(R-LOG-01)之 keyTable 站點(invalidKeyTable)須經 /syncAndReplaceTabs 觸發; 後端為子行程自有資料夾(test/_tmp 內之 LMDB), 只送 keyTable 驗證即被拒之請求, 零寫入',
     }
     let isIsolatedBackend = (code) => /spawn\(process\.execPath/.test(code) && !/from\s*['"]\.\/tools\/api-setup\.mjs['"]/.test(code)
 

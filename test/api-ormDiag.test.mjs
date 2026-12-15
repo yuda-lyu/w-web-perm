@@ -6,7 +6,7 @@
 //真後端: 子行程 test/tools/ormDiagChild.mjs 以真 WWebPerm 起獨立後端(真 w-serv-orm／w-serv-webdata／srLog 落檔), ORM 縫於 targets.select 注入含主鍵與 email 之引擎錯誤;
 //  測試經真 HTTP 資料通道(POST /api/main, w-converhp 協定, 同 api-setup callRpc)呼叫 targets.select, 檢查 srLog 檔與子行程標準輸出.
 //  (自然觸發在真後端上已被前置驗證擋下, 只剩 ORM 引擎失敗, 故以 ORM 縫注入; 寫入失敗之各形狀見 unit-ormDiag 用真 WServOrm 逐項驗)
-//跑法(需測試鎖): node C:/opensrcOper/tools/quiet-run.mjs --lock --name ormdiag -- npx mocha test/api-ormDiag.test.mjs --timeout 120000
+//跑法(需測試鎖): node <主控根>/tools/quiet-run.mjs --lock --name ormdiag -- npx mocha test/api-ormDiag.test.mjs --timeout 120000
 import fs from 'fs'
 import path from 'path'
 import assert from 'assert'
@@ -175,19 +175,22 @@ describe('api-ormDiag (w-serv-orm 診斷輸出導入 srLog: 只寫 label＋safe,
     //R-ORM-DIAG-01: 日誌政策——不記列 id／email／錯誤原文之資料值(整個 srLog 檔文字皆不含)
     it('ORMDIAG-202 srLog 全文不含主鍵、email、ORM 錯誤原文、連線憑證', async function() {
         await waitLog((o) => o.event === 'orm-diag', 'ORMDIAG-202')
-        await waitLog((o) => o.event === 'operOrm-error', 'ORMDIAG-202') //資料通道失敗之既有紀錄(含 raw)亦已落檔, 全文檢查才涵蓋它
+        await waitLog((o) => o.event === 'operOrm-error', 'ORMDIAG-202') //資料通道失敗之既有紀錄(含 err 摘要)亦已落檔, 全文檢查才涵蓋它
         let { text } = readLogLines()
         for (let s of [SECRET_ID, SECRET_MAIL, SECRET_TEXT, ...CREDS]) {
             A.ok(!text.includes(s), `srLog 不得含 ${s}`)
         }
     })
 
-    //D3 對外錯誤值不含憑證 + 固定詞彙原樣: 外來值(ORM 引擎錯誤, 訊息夾帶連線憑證)到 procOrm 即被換成固定詞彙 reject('failed to select data'), 本套件之 operOrm-error 的 raw 因此是固定詞彙原樣
-    it('ORMDIAG-204 資料通道之 operOrm-error: raw 為固定詞彙 failed to select data 原樣(不含引擎錯誤與憑證), msg 為固定語系鍵', async function() {
+    //D3 對外錯誤值不含憑證: 外來值(ORM 引擎錯誤, 訊息夾帶連線憑證)到 procOrm 即被換成固定詞彙 reject('failed to select data');
+    //D6/R-LOG-01(2026-12-15 pl207, ADR-053): 錯誤原文(含此固定詞彙)不再寫入 srLog, operOrm-error 只有 err 摘要(字串型之拒絕值為 `(string)`), 原 raw 鍵退場
+    it('ORMDIAG-204 資料通道之 operOrm-error: err 為 getDiagBriefErr 摘要(字串拒絕值 `(string)`, 不含引擎錯誤、固定詞彙原文與憑證), 無 raw 鍵, msg 為固定語系鍵', async function() {
         let got = await waitLog((o) => o.event === 'operOrm-error', 'ORMDIAG-204')
         let o = got.objs.find((x) => x.event === 'operOrm-error')
         A.equal(o.msg, 'anUnexpectedErrorOccurred')
-        A.equal(o.raw, 'failed to select data', `raw 應為 w-serv-orm 之固定詞彙, 實得 ${JSON.stringify(o.raw)}`)
+        A.equal(o.err, '(string)', `err 應為字串拒絕值之摘要, 實得 ${JSON.stringify(o.err)}`)
+        A.ok(!('raw' in o), `不得再有 raw 鍵, 實得 ${JSON.stringify(o)}`)
+        A.ok(!JSON.stringify(o).includes('failed to select data'), 'srLog 此事件不得含錯誤原文(D6)')
         A.equal(o.tableName, 'targets')
         A.equal(o.methodName, 'select')
     })

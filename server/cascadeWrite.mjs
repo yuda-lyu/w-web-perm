@@ -1,6 +1,7 @@
 import truncate from 'lodash-es/truncate.js'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import validateRowsBeforeWrite from './validateRows.mjs'
-import { checkRawSecrets, msgOfErr, maskRaw } from './maskRaw.mjs'
+import { LOG_ERR_OPT } from './srLog.mjs'
 
 
 //引用連帶之寫入(規則帳本 R-REF-CASCADE-01, ADR-036): 把 planRefChanges(src/js/refCascade.mjs)算出之引用端改寫與被引用表自身之寫入串成「引用端先、主體後」, 並於失敗時補償還原引用端.
@@ -10,7 +11,7 @@ import { checkRawSecrets, msgOfErr, maskRaw } from './maskRaw.mjs'
 //  ① 全部預檢(含引用端改寫列之欄位驗證)於任何寫入之前完成, 失敗零變更;
 //  ② 先寫引用端(僅改寫之欄位, 經 procOrm 以操作者記為更新者), 再寫主體; 任一步以例外失敗, 即以「寫入前之原值」還原引用端(補償, 精確還原該欄位與更新者／更新時間),
 //     使資料回到寫入前之狀態再回報原錯誤, 重新操作不依賴「冪等重存」; 主體部分寫入之舊限制不變(ADR-013: 整表寫入為 del → insert → save 非交易, 其部分寫入之處置維持「重新整理後確認」, 本檔不補償主體);
-//  ③ 補償本身失敗(雙重故障)時回 saveCascadePartial 並記 srLog(event refCascade-restore-error, 帶引用端表名與列數, 不記個資值), 由稽核工具(server/tools/authRefsAudit.mjs)列出懸空引用後人工處置;
+//  ③ 補償本身失敗(雙重故障)時回 saveCascadePartial 並記 srLog(event refCascade-restore-error, 帶引用端表名與列數, 不記個資值; 原錯誤與補償錯誤皆只寫 getDiagBriefErr 摘要, D6, R-LOG-01), 由稽核工具(server/tools/authRefsAudit.mjs)列出懸空引用後人工處置;
 //  ④ 行程於引用端寫入後、主體寫入前崩潰者不在補償範圍(記憶體內無日誌), 同③以稽核工具處置.
 //鎖: 呼叫端須已以 withTabLocks 取得被引用表與引用端表之鎖(server/keyCheck.mjs, 其底層即 w-serv-orm 實例之 withTabLocks); 本檔不取鎖.
 
@@ -44,11 +45,9 @@ function checkCascadePlan(plan) {
  * @param {String} p.userId 輸入操作者 id
  * @param {Object} p.srLog 輸入 srLog
  * @param {Function} p.writeMain 輸入被引用表自身之寫入函數(async)
- * @param {Object} p.secrets 輸入 maskRaw.getRawSecrets(url) 之結果(必帶, 缺即 TypeError; srLog 之 raw、rawRestore 入 log 前移除連線憑證, R-ORM-DIAG-02)
  * @returns {Promise} 回傳 writeMain 之結果
  */
-async function writeWithCascade({ plan, holdersOld, woItems, procOrm, userId, srLog, writeMain, secrets }) {
-    checkRawSecrets(secrets, 'writeWithCascade')
+async function writeWithCascade({ plan, holdersOld, woItems, procOrm, userId, srLog, writeMain }) {
     if (!plan || plan.changes.length === 0) {
         return await writeMain()
     }
@@ -72,7 +71,7 @@ async function writeWithCascade({ plan, holdersOld, woItems, procOrm, userId, sr
     })
     let post = plan.changes.map((c) => ({ id: c.id, [c.field]: c.after }))
 
-    //toRaw: 錯誤原文只入 srLog(raw、rawRestore; 規則帳本 R-ORM-02), 對外仍為固定語系鍵; 原文中之主鍵(ORM 逐筆失敗訊息之 id[…])可能為引用端(使用者)之 id, 一律遮罩後才入 log(不記引用端 id)
+    //maskId: 引用端寫入階段之錯誤原文會隨 reject 往外層(procCore／syncCore)傳, 其中之主鍵(ORM 逐筆失敗訊息之 id[…])可能為引用端(使用者)之 id, 重新拋出前遮罩(不外洩引用端 id; reject 值之契約, 與 srLog 無關——srLog 只寫 getDiagBriefErr 摘要, 不寫原文)
     //先以「已知引用端 id 之完整字面」遮罩(id 本身可含 ']' 而使通則正則提早結束, 殘留後半段個資; 外審 sol 增量 D1), 再以通則遮罩其餘 id[…]
     //ORM 之逐筆失敗訊息(w-serv-orm getMapOrm.getMsgFail)把超過 100 字元之主鍵截斷為 99 字元加「…」再包成 id[...](外審 sol R7), 截斷後之字面不等於完整 id, 故同時納入截斷形式之字面
     let holderIds = plan.changes.map((c) => c.id).filter((v) => typeof v === 'string' && v !== '').flatMap((id) => {
@@ -86,9 +85,6 @@ async function writeWithCascade({ plan, holdersOld, woItems, procOrm, userId, sr
         })
         return s.replace(/id\[[^\]]*\]/g, 'id[*]')
     }
-    //其後再經 maskRaw 移除連線憑證(R-ORM-DIAG-02; 先遮 id 再遮憑證: id 字面內若含憑證字樣, 亦隨 id 一併遮去, 且不因憑證遮罩改動 id 字面而使 id 比對落空)
-    let toRaw = (e) => maskRaw(maskId(msgOfErr(e)), secrets)
-
     let rm = null
     let stage = 'holder'
     try {
@@ -100,25 +96,25 @@ async function writeWithCascade({ plan, holdersOld, woItems, procOrm, userId, sr
 
         //補償: 以寫入前整列還原引用端(逐列結果為 ok:0 者亦算失敗)
         let okRestore = true
-        let rawRestore = ''
+        let msgRestore = '' //補償失敗之說明(log 用): 本檔固定詞彙 'save result ok:0'(逐列結果 ok:0), 或補償錯誤之 getDiagBriefErr 摘要(D6: 不寫原文)
         try {
             let rs = await woItems[plan.holder].save(pre, { merge: false })
             if (Array.isArray(rs) && rs.some((v) => v && v.ok === 0)) {
                 okRestore = false
-                rawRestore = 'save result ok:0'
+                msgRestore = 'save result ok:0'
             }
         }
         catch (errRestore) {
             okRestore = false
-            rawRestore = toRaw(errRestore)
+            msgRestore = getDiagBriefErr(errRestore, LOG_ERR_OPT)
         }
         if (!okRestore) {
-            srLog.error({ event: 'refCascade-restore-error', msg: 'saveCascadePartial', raw: toRaw(err), rawRestore, userId, keyTable: plan.keyTable, holder: plan.holder, nHolders: plan.changes.length })
+            srLog.error({ event: 'refCascade-restore-error', msg: 'saveCascadePartial', err: getDiagBriefErr(err, LOG_ERR_OPT), errRestore: msgRestore, userId, keyTable: plan.keyTable, holder: plan.holder, nHolders: plan.changes.length })
             return Promise.reject('saveCascadePartial')
         }
-        srLog.warn({ event: 'refCascade-restored', raw: toRaw(err), userId, keyTable: plan.keyTable, holder: plan.holder, nHolders: plan.changes.length })
+        srLog.warn({ event: 'refCascade-restored', err: getDiagBriefErr(err, LOG_ERR_OPT), userId, keyTable: plan.keyTable, holder: plan.holder, nHolders: plan.changes.length })
 
-        //重新拋出原錯誤: 引用端寫入階段之錯誤原文可能含引用端 id, 外層(procCore／syncAndReplaceTabs)會再把 raw 記入 srLog, 故於此遮罩後才拋出; 主體寫入階段之錯誤原樣拋出(其 id 為群組／權限／標的之主鍵, 非個資)
+        //重新拋出原錯誤: 引用端寫入階段之錯誤原文可能含引用端 id, 外層(procCore／syncAndReplaceTabs)雖只記 getDiagBriefErr 摘要, 拋出值仍屬契約(不外洩引用端 id), 故於此遮罩後才拋出; 主體寫入階段之錯誤原樣拋出(其 id 為群組／權限／標的之主鍵, 非個資)
         if (stage === 'holder') {
             return Promise.reject((typeof err === 'string') ? maskId(err) : ((err instanceof Error) ? new Error(maskId(err.message)) : err))
         }

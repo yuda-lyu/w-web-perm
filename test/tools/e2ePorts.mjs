@@ -1,4 +1,4 @@
-//e2e 埠之單一定義與保留(排程第 309 項, 2026-11-05 wp309; 規格 C:/opensrcOper/dspec/e2e埠與多套件同跑.md E1～E8; 套件 w-package-tools-e2e >= 1.0.22 README §2.12; 規則帳本 R-E2E-PORT-01)。
+//e2e 埠之單一定義與保留(排程第 309 項, 2026-11-05 wp309; 規格 <主控根>/dspec/e2e埠與多套件同跑.md E1～E8; 套件 w-package-tools-e2e >= 1.0.22 README §2.12; 規則帳本 R-E2E-PORT-01)。
 //
 //本模組為「基準埠」唯一定義處, 並於模組載入時呼叫一次 reserveE2ePorts(本實例全部基準埠)——須早於任何 resolveE2ePort／createServiceManager:
 //  e2e-setup.mjs 與 run-e2e-isolated.mjs 皆自本檔取得基準埠與保留(ES 模組先評估被匯入者, 故先於其本體之任何取埠)。
@@ -17,7 +17,7 @@ import { reserveE2ePorts } from './e2eLib.mjs'
 export const BACKEND_PORT = 11006
 //perm e2e 用獨立的 8090（避開常駐於 8080 的其他專案 dev server），以 --port 顯式指定確保確定性
 export const FRONTEND_PORT = 8090
-//api-／unit- 測試寫死之監聽埠: 8549(wwebpermInitChild)、8561(api-ormDiag)、8562(unit-ormDiag)、8563(api-maskRaw)、8564／8565(api-consoleNoValues)
+//api-／unit- 測試寫死之監聽埠: 8549(wwebpermInitChild)、8561(api-ormDiag)、8562(unit-ormDiag)、8563(api-srlog-noleak)、8564／8565(api-consoleNoValues)
 export const OTHER_TEST_PORTS = [8549, 8561, 8562, 8563, 8564, 8565]
 
 export const reservation = reserveE2ePorts([BACKEND_PORT, FRONTEND_PORT], { avoid: OTHER_TEST_PORTS })

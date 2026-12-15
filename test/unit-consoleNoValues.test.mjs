@@ -2,10 +2,10 @@
 //規格句(本檔所翻譯者; 各案註解標明):
 //  S1 dspec〈診斷輸出與遮罩〉D2「預設不輸出資料值」(使用者 2026-10-29 裁示): 診斷輸出只含安全摘要(錯誤類型、鍵名、型別等), 不含資料值、id、後端錯誤原文.
 //  S2 dspec〈輸入參數之檢測機制〉§6 V20「訊息與 throw／reject 前之 console 皆不含輸入值」.
-//  S3 主控裁定(任務 20261031023204 _common.md): console 診斷只印鍵名、型別或固定詞彙, 不印使用者物件、請求本體、傳入值; 權杖之 maskTok 照舊.
+//  S3 主控裁定(任務 20261031023204 _common.md): console 診斷只印鍵名、型別或固定詞彙, 不印使用者物件、請求本體、傳入值; 權杖之遮罩照舊(2026-12-15 起直接用 wsemi 之 maskDiagToken).
 //本檔為單元層: ①wsemi 之 getDiagShape／getDiagBriefErr(2026-11-23 twp2 起, 排程第 603 項, 取代本套件原自有之 describeShape／describeErr; 規格 D1 單一實作)不含值之行為與永不拋錯——釘住本套件所倚賴之輸出契約, wsemi 升版若改變即紅; ②站點不變式——server 靜態匯入閉包內每個可執行 console 呼叫之每個引數皆為「固定字面值／typeof／不含值之摘要函數／已逐一登錄理由之識別字」,
 //  新增站點若印出值即紅(靜態判準見 test/tools/srcScan.mjs scanConsoleValueArgs); ③被豁免之離線工具與關閉範圍之清單釘住. 真後端之行為驗證(以同一組識別值經真 HTTP 觸發各站點)見 api-consoleNoValues.
-//跑法(需測試鎖): node C:/opensrcOper/tools/quiet-run.mjs --lock --name console -- npx mocha test/unit-consoleNoValues.test.mjs --timeout 120000
+//跑法(需測試鎖): node <主控根>/tools/quiet-run.mjs --lock --name console -- npx mocha test/unit-consoleNoValues.test.mjs --timeout 120000
 import fs from 'fs'
 import path from 'path'
 import assert from 'assert'
@@ -195,7 +195,7 @@ describe('unit-consoleNoValues-sites (站點不變式: server 靜態匯入閉包
 
     //閉包涵蓋之檔須含已知之共用碼(證明掃描範圍含 src 內被伺服端匯入者, 修前 mShare／schema 之站點在此範圍)
     it('SITE-NV-002-closure-covers-shared-src', function() {
-        for (let f of ['server/WWebPerm.mjs', 'server/procCore.mjs', 'server/syncCore.mjs', 'server/maskLog.mjs', 'src/plugins/mShare.mjs', 'src/schema/index.mjs', 'src/schema/tables/users.mjs', 'src/schema/tables/targets.mjs', 'src/schema/tables/pemis.mjs', 'src/schema/tables/grups.mjs']) {
+        for (let f of ['server/WWebPerm.mjs', 'server/procCore.mjs', 'server/syncCore.mjs', 'server/srLog.mjs', 'src/plugins/mShare.mjs', 'src/schema/index.mjs', 'src/schema/tables/users.mjs', 'src/schema/tables/targets.mjs', 'src/schema/tables/pemis.mjs', 'src/schema/tables/grups.mjs']) {
             A.ok(files.includes(f), `閉包缺 ${f}; 實得 ${files.join(',')}`)
         }
         //被豁免之離線工具不得被伺服端匯入(否則其輸出將進伺服路徑)
