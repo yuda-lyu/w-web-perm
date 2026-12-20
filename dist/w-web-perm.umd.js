@@ -1,5 +1,5 @@
 /*!
- * w-web-perm v1.1.120
+ * w-web-perm v1.1.121
  * (c) 2018-2021 yuda-lyu(semisphere)
  * Released under the MIT License.
  */
