@@ -19,6 +19,7 @@ import path from 'path'
 import { isDeepStrictEqual } from 'util'
 import getDb from 'w-serv-orm/src/getDb.mjs'
 import now2strp from 'wsemi/src/now2strp.mjs'
+import delay from 'wsemi/src/delay.mjs'
 import auditRefs from '../../src/js/refAudit.mjs'
 import { TABLE_ORDER, auditFrom, planFixFromType, planPurgeChain } from '../../src/js/fromAudit.mjs'
 
@@ -399,7 +400,7 @@ function checkDbNotInUse(p) {
         }
         catch (err) {
             lastErr = err
-            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+            delay(100, { useSync: true })
         }
     }
     throw new Error(`占用偵測改回資料夾名稱失敗(${msgOf(lastErr)}): 資料庫資料夾暫置於 ${tmp}, 請手動改回 ${dir}`)

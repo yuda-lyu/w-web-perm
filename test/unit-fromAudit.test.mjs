@@ -1622,6 +1622,35 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
             assert.strictEqual(r2.ok, true, r2.err)
         })
 
+        it('FA-093 改回資料夾名稱遇暫時性占用: 同步等待(每次 100 毫秒)後重試, 成功即 ok 且資料夾完好(Windows)', async function() {
+            if (!onWin) {
+                this.skip()
+            }
+            let { url } = await seedDir('inuse4')
+            let dir = path.resolve(url, DB_NAME)
+            let real = fs.renameSync
+            let nBack = 0
+            let t0 = Date.now()
+            let r = null
+            //只對「改回」(目的地為原名)之前 2 次注入 EPERM, 其餘照實執行
+            fs.renameSync = (from, to) => {
+                if (path.resolve(to) === dir && nBack++ < 2) {
+                    throw Object.assign(new Error('stand-in'), { code: 'EPERM' })
+                }
+                return real(from, to)
+            }
+            try {
+                r = checkDbNotInUse({ url, dbName: DB_NAME })
+            }
+            finally {
+                fs.renameSync = real
+            }
+            assert.deepStrictEqual(r, { ok: true, checked: true, err: '' })
+            assert.strictEqual(nBack, 3)
+            assert.ok(Date.now() - t0 >= 190, '兩次重試前皆須真的等待, 不得未等即耗盡重試次數')
+            assert.ok(fs.existsSync(path.join(dir, 'users')), '資料夾完好')
+        })
+
         it('FA-092 資料庫不存在 → ok:false; 暫名已存在 → 拒絕且不動資料夾(fail-closed, Windows)', async function() {
             let nodir = checkDbNotInUse({ url: path.join(TMP, 'nope'), dbName: DB_NAME })
             assert.strictEqual(nodir.ok, false)
