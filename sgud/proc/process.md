@@ -63,7 +63,7 @@
 
 - **關聯**: `sgud/rule/rulebook.md` R-AUTH-ORDER-01／R-AUTH-LOSSY-01／R-AUTH-LIST-01／R-SYNC-NAME-01; `spec/設計要點與取捨.md` ADR-030／031; experience「授權存檔不變」.
 - **判準(業主／主控)**: w-web-perm 屬產品層, **授權正確性優先; 編輯器存檔「授權不變」, 不得靜默增權(亦不得靜默減權)**. 遇到「無法無損表示」之資料, 處置是**拒存並顯示固定訊息、庫內字串不動**, 不是選一邊寫出; 由資料來源(外部應用)修正.
-- **處理**: ①任何新增的授權字串寫出站點(`JSON.stringify` 一份 `cgrups`／`cpemis`／`crules`)須經 `keepKeyOrder`(以對話框序重寫者)並對帶 mode 者先過 `getKpLossy`; ②判定函數之完備性以原函式 `getUserRules` 為真理窮舉(U ⊆ D、漏判 0), 改 `mergeRules` 或解碼時須重跑 `unit-cvKpToObj` 窮舉; ③清單頁顯示授權資料一律經 `cvKpToObj`(物件形式原樣回傳, 標準圖不變); ④外部同步入口與後台入口之名稱／id 檢查成對(`isestr`)且置於 `delAll` 之前.
+- **處理**: ①任何新增的授權字串寫出站點(`JSON.stringify` 一份 `cgrups`／`cpemis`／`crules`)對帶 mode 者須先過 `getKpLossy`(順序保護 `keepKeyOrder`／`getKeyOrderLost` 已隨 R-AUTH-MERGE-00 移除, 不得加回, `unit-cvKpToObj` SITE-AD-003 守護); ②判定函數之完備性以原函式 `getUserRules` 為真理窮舉(U ⊆ D、漏判 0), 改 `mergeRules` 或解碼時須重跑 `unit-cvKpToObj` 窮舉; ③清單頁顯示授權資料一律經 `cvKpToObj`(物件形式原樣回傳, 標準圖不變); ④外部同步入口與後台入口之名稱／id 檢查成對(`isestr`)且置於 `delAll` 之前.
 
 ## 套件審計之範疇: 套件本體與整合者責任之分界(業主 2026-06 裁示; 2026-11-22 自自動記憶提取)
 
