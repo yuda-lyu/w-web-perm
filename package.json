@@ -1,11 +1,11 @@
 {
   "name": "w-web-perm",
-  "version": "1.1.127",
+  "version": "1.1.128",
   "description": "管理使用者、群組、權限與標的並供外部系統查詢權限之網站服務",
   "main": "dist/w-web-perm.umd.js",
   "dependencies": {
     "json5": "^2.2.3",
-    "w-aggrid-vue": "^2.1.102",
+    "w-aggrid-vue": "^2.1.103",
     "w-component-vue": "^2.5.120",
     "w-data-collector": "^1.0.113",
     "w-echarts-vue": "^1.0.94",
