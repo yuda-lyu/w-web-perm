@@ -1,4 +1,4 @@
-//syncAndReplaceTabs API 契約測試。對應 spec/流程_外部應用同步權限資料.md、跨套件規格 C:\opensrcOper\dspec\外部匯入之定義與機制.md(第 3～10 節)、規則帳本 R-IMPORT-01。
+//syncAndReplaceTabs API 契約測試。對應 spec/流程_外部應用同步權限資料.md、跨套件規格〈外部匯入之定義與機制〉(第 3～10 節)、規則帳本 R-IMPORT-01。
 //
 //端點：POST /syncAndReplaceTabs?keyTable={keyTable}&token={token}（根路徑、無 /api 前綴，WWebPerm.mjs 自訂 route）。
 //以內建 fetch 直打真實 HTTP，回應 JSON 即後端 pmConvertResolve 包裝的 { state, msg } envelope（HTTP 200；
@@ -206,10 +206,11 @@ describe('api-syncAndReplaceTabs', function() {
         assert.strict.deepEqual(await okSync('grups', F, [MK.grups('sk2-g1', { order: 0, name: 'appGrup1' }), MK.grups('sk2-g2', { order: 1, name: 'appGrup2' })], '預置'), cnt(2, 0, 0, 0))
         let s0 = await snapAll()
 
-        for (let [label, body] of [['rows:[]', { from: F, rows: [] }], ['rows:[{}]', { from: F, rows: [{}] }], ['缺 rows', { from: F }], ['rows:null', { from: F, rows: null }]]) {
+        //元素不是資料列者(如 [{}])由核心層逐列檢查拒絕(invalidRows), 不論幾個元素皆同(2026-12-28)
+        for (let [label, body, msg] of [['rows:[]', { from: F, rows: [] }, 'invalidRowsInPayload'], ['rows:[{}]', { from: F, rows: [{}] }, 'invalidRows'], ['rows:[{},{}]', { from: F, rows: [{}, {}] }, 'invalidRows'], ['缺 rows', { from: F }, 'invalidRowsInPayload'], ['rows:null', { from: F, rows: null }, 'invalidRowsInPayload']]) {
             let res = await postSync('grups', TOKEN_APP, body)
             assert.strict.equal(res.state, 'error', `${label} 應被拒（state='error'），實得: ${JSON.stringify(res)}`)
-            assert.strict.equal(res.msg, 'invalidRowsInPayload', `${label} msg 應為 err key 'invalidRowsInPayload'，實得: ${res.msg}`)
+            assert.strict.equal(res.msg, msg, `${label} msg 應為 err key '${msg}'，實得: ${res.msg}`)
             assert.strict.equal(await snapAll(), s0, `${label} 被拒後四表須逐位元不變(先前兩筆 grups 仍在)`)
         }
 

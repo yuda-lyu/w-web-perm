@@ -483,6 +483,11 @@ let kpLang = {
         eng: `Only system administrators can access or change this data`,
         cht: `僅系統管理者可存取或變更此資料`,
     },
+    //saveTableReadOnly(R-EDITMODE-01, ADR-054): 能送出該更新函數之後台畫面皆為唯讀(showModeEdit* 與 modeEdit* 皆非 'y')而仍被呼叫(如直接呼叫 API, 或頁面載入後設定已改)→ 拒收、零寫入
+    saveTableReadOnly: {
+        eng: `Not saved: this data is read-only here because editing is turned off in the system settings. Nothing was changed.`,
+        cht: `未儲存：系統設定未開放編輯此資料，僅供瀏覽。資料未變更。`,
+    },
     //perm-run03 範圍二(外部匯入改依來源鍵 srcKey 差異同步; dspec/外部匯入之定義與機制.md 第 9 節):
     //  srcKeyInvalid 批次內有列缺 srcKey、srcKey 為空或非字串(含長度／字元不合) → 整批拒收、零寫入; srcKeyDuplicate 同批 srcKey 重複 → 整批拒收;
     //  idNotAllowed 批次內有列帶 id(內部主鍵由本系統產生, 外部不得指定) → 整批拒收; srcKeyConflict 同 from 庫內有重複 srcKey(資料異常), 或同一 srcKey 被兩個庫內列主張(一個已有 srcKey、一個以 id 主張)而無法唯一配對 → 整批拒收、零寫入並提示人工處置(以 g_purgeFrom.mjs 清源後重匯入);

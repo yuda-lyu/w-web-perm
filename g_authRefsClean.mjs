@@ -12,7 +12,7 @@ import { runClean } from './server/tools/authRefsClean.mjs'
 //
 //用法(自專案根):
 //  node g_authRefsClean.mjs                        只列不改(預設): 連專案資料庫(./db)稽核並輸出報告
-//  node g_authRefsClean.mjs --apply                寫入: 先備份資料庫(backup-時間.json, 於工作目錄)與將改寫之三張引用端表全部列(./authRefsClean-backup-時間.json), 任一備份失敗即中止、不寫入; 寫完重新稽核, 應為 0 懸空
+//  node g_authRefsClean.mjs --apply                寫入: 先備份資料庫(backup-時間-識別碼.json, 於工作目錄)與將改寫之三張引用端表全部列(./authRefsClean-backup-時間.json), 任一備份失敗即中止、不寫入; 寫完重新稽核, 應為 0 懸空
 //  node g_authRefsClean.mjs --apply --backup <檔>  指定引用端表備份檔路徑(不覆寫既有檔)
 //  node g_authRefsClean.mjs --db <資料夾>          覆寫資料庫位置(同 g_getSettings 之 dbUrl; 資料庫名稱仍為 dbName), 供測試用臨時資料庫; 資料夾不存在即中止(不憑空建立空庫)
 //離線版(只讀匯出檔、不連庫): node server/tools/authRefsAudit.mjs <匯出檔.json> [--json] [--clean-out <檔>]

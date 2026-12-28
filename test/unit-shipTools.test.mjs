@@ -1,7 +1,7 @@
 //離線維運工具之出貨完整性單元測試(run08; 主控定案 3: 離線工具核心搬出 test/tools, 使 npm 套件安裝後可執行)
 //
 //受測: 離線維運工具 g_authRefsClean.mjs／g_purgeFrom.mjs／g_fixFromType.mjs(專案根)與 server/tools/{authRefsAudit,authRefsClean,fromTools,nameDupReport,isMain}.mjs 之出貨範圍(npm pack 清單)與入口判斷.
-//依據: C:/opensrcOper/dspec/自有套件之npm發布範圍.md——原則 1(npm 包＝git 版控之內容)、原則 4(test/tools/ 一律不排除)、「套件測試之 npm 包檢查」①(2026-11-02 使用者裁示 A).
+//依據: 跨套件規格〈自有套件之npm發布範圍〉——原則 1(npm 包＝git 版控之內容)、原則 4(test/tools/ 一律不排除)、「套件測試之 npm 包檢查」①(2026-11-02 使用者裁示 A).
 //
 //規格句:
 //  ST-S1 npm 套件必須帶有上列工具檔; 出貨清單(npm pack --dry-run)不得含 dspec「不得入包」項(外部執行檔與壓縮檔〔.exe／.dll／.node／.msi／.zip／.7z／.gz／.tgz〕、bin/ 除 manifest.json 外之檔、CLAUDE*.md、tmp/、test/_tmp/、.env);
@@ -212,6 +212,22 @@ describe('unit-shipTools (離線維運工具出貨完整性, run08)', function()
             })
             if (!ran) {
                 this.skip()
+            }
+        })
+
+        //規格句: 執行期間依連線選項產生之表結構紀錄檔(tableTags-<名稱>.json 及其寫入中之暫存檔)不入版控、不入 npm 包; .npmignore 存在時 npm 不讀 .gitignore, 故首段須完整抄錄 .gitignore
+        it('ST-006 .gitignore 與 .npmignore 皆含 tableTags-*.json*, 且 .npmignore 首段逐行等於 .gitignore; 樣式涵蓋各名稱與暫存檔, 不涵蓋其他檔', function() {
+            let lines = (fn) => fs.readFileSync(path.join(projRoot, fn), 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n')
+            let gi = lines('.gitignore')
+            let ni = lines('.npmignore')
+            assert.strict.ok(gi.includes('tableTags-*.json*'))
+            assert.strict.deepEqual(ni.slice(0, gi.length), gi)
+            let ignored = (fn) => spawnSync('git', ['check-ignore', '-q', '--no-index', fn], { cwd: projRoot, windowsHide: true }).status
+            for (let fn of ['tableTags-web-perm.json', 'tableTags-other.json', 'tableTags-other.json.tmp1']) {
+                assert.strict.equal(ignored(fn), 0, `${fn} 應被忽略`)
+            }
+            for (let fn of ['package.json', 'tableTags.mjs']) {
+                assert.strict.equal(ignored(fn), 1, `${fn} 不應被忽略`)
             }
         })
 

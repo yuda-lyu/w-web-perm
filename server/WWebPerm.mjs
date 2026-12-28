@@ -6,11 +6,9 @@ import keys from 'lodash-es/keys.js'
 import join from 'lodash-es/join.js'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
-import isearr from 'wsemi/src/isearr.mjs'
+import isarr1 from 'wsemi/src/isarr1.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import ispm from 'wsemi/src/ispm.mjs'
-import cint from 'wsemi/src/cint.mjs'
 import j2o from 'wsemi/src/j2o.mjs'
 import strleft from 'wsemi/src/strleft.mjs'
 import strright from 'wsemi/src/strright.mjs'
@@ -20,6 +18,7 @@ import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import replace from 'wsemi/src/replace.mjs'
 import cacheSt from 'wsemi/src/cacheSt.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import genDiagFunLog from 'wsemi/src/genDiagFunLog.mjs'
 import WServHapiServer from 'w-serv-hapi/src/WServHapiServer.mjs'
 import WServOrm from 'w-serv-orm/src/WServOrm.mjs'
@@ -42,6 +41,7 @@ import { pickUniqueUser, findLoginUsers, countLoginRows, mapKeyOf } from './keyC
 import { createAuthorizeExec, wrapOperOrm } from './dataChannel.mjs'
 import { isAdminRow, isSystemAppUser, isExtAdminUser } from './adminCheck.mjs'
 import createRouteResult from './routeResult.mjs'
+import createFuncEditable from './editMode.mjs'
 
 
 /**
@@ -73,26 +73,33 @@ import createRouteResult from './routeResult.mjs'
  * 應用系統路由(/api/getPermUserInfor、/syncAndReplaceTabs)另採相容認定(改版預設相容): 呼叫者在 perm users 表者以該列為準(有效且 isAdmin='y'), 不在表者只看反查 isAdmin='y'(不要求 isApp 與 'app:' 前綴; 舊版 sso 之應用系統身分即 isAdmin='y', 未轉傳 isApp 之既有部署升版後不中斷), 一般使用者(isAdmin 非 'y')仍被拒.
  * 高權限功能由專案方評估與負責, 套件不另設限(部署方可於 verifyAppUser 收緊; 系統服務用途經 verifyAppUser(user, from) 判定, from 為各入口名稱).
  *
+ * 三個注入函數(getUserByToken、verifyClientUser、verifyAppUser)每次呼叫各有時限 opt.checkTimeoutMs, 逾時視同查無使用者或未通過並記警告; 同步執行之函數無法中斷, 時限對其無效.
+ * POST /syncAndReplaceTabs 於收取請求本體之前即驗證呼叫者, 本體送完後再驗一次, 故一次成功之請求會呼叫 getUserByToken 與 verifyAppUser 各兩次; 未通過者之本體不收取, 回覆後即關閉連線, 本體很大而仍在傳送之請求端可能只看到連線中斷.
+ *
+ * 畫面為唯讀者後端亦拒絕: 後台各清單頁之 opt.showModeEdit<頁> 與 opt.modeEdit<頁>(<頁> 為 Targets、Pemis、Grups、Users)都不是 'y'(modeEditUsers 另須不是 'for:grups')時該頁為唯讀;
+ * 能送出某更新函數之頁都是唯讀時, updateTargets(管理對象頁)、updatePemis(權限頁)、updateGrups(群組頁、權限頁)、updateUsers(使用者頁、群組頁)回 saveTableReadOnly 而不寫入. POST /syncAndReplaceTabs 不受影響.
+ *
  * @class
  * @param {Function} WOrm 輸入資料庫ORM函數
  * @param {String} url 輸入資料庫連線字串，例如w-orm-lmdb為'./db'，或w-orm-mongodb為'mongodb://username:password@$127.0.0.1:27017'
  * @param {String} db 輸入資料庫名稱字串
  * @param {Function} getUserByToken 輸入處理函數，函數會傳入使用者token，通過此函數處理後並回傳使用者資訊物件，並至少須提供'id'、'email'、'name'、'isAdmin'欄位，且'isAdmin'限輸入'y'或'n'。另可選提供'isApp'欄位('y'或'n'，未給視同'n'，行為與未提供此欄位之舊版相同)：部署方**須轉傳**上游(如w-web-sso)反查結果之'isApp'，'y'代表此token為應用系統token；使用者用途者(以userId綁定使用者)反查回所綁使用者之實際資料，在權限系統users表者以該列判定；系統服務用途者(不綁使用者，反查回id為'app:<金鑰主鍵>'即以'app:'開頭、'isApp'為'y'、'isAdmin'為'y'，其'email'、'name'可為空)四條件同時成立且不在users表時，可使用系統管理者之後端服務(後台登入檢查、資料通道)，須再經verifyAppUser；使用者用途綁定「不在users表之使用者」(如只存在於sso之系統管理者，其id為該使用者主鍵、不以'app:'開頭)不是系統服務用途，於後台與資料通道被拒，與其自身使用者token相同。應用系統路由(getPermUserInfor、syncAndReplaceTabs)採相容認定：呼叫者在users表者以該列為準(須有效且'isAdmin'為'y')，不在表者只看'isAdmin'為'y'(不要求'isApp'與'app:'前綴；舊版sso之應用系統身分即'isAdmin'為'y'，未轉傳'isApp'之既有部署升版後不中斷)，'isAdmin'非'y'者被拒(userNotAdmin)。注意: token 回傳之'isAdmin'僅供識別，權限系統對在users表者一律以自身users表該使用者之'isAdmin'欄位值為權威(不在users表者無列可依，系統服務用途以'isApp'、'isAdmin'皆為'y'且id以'app:'開頭認定，應用系統路由則只看'isAdmin')，不會被 token 宣稱之值複寫。函數拋錯或reject時視同查無使用者(回自家錯誤key，錯誤原文不回前端、不入log，只於srLog記warn)
- * @param {Function} verifyClientUser 輸入驗證瀏覽使用者身份之處理函數，函數會傳入使用者資訊物件(perm users 表之列)與來源字串from，通過此函數識別後回傳布林值(可為Promise)，允許使用者回傳true，反之回傳false。from 值域: 'getUserByToken'(登入)、'getPerm'(api/getPerm)、以及資料通道之 apiType 'main'(RPC 與 ORM 執行; 連線閘驗標頭 token、執行身分〔getUserIdByToken〕驗請求本體 __sysToken__, 兩者各經本函數一次, 本體 token 與標頭 token 不同時兩個使用者各自驗證)、'upload-controller'、'upload-slice'、'download-get-filename'、'download-get-file'、'download'；資料通道與登入採同一授權強度(反查 perm users 且 isActive='y' 後再經本函數)；函數拋錯或reject時視同回傳false。本函數收到的是該列之淺層副本，改寫其欄位不影響本套件後續採用之執行身分與角色判定。本函數通過後，本套件另要求資料通道與後台登入(from 為 'getUserByToken'、'main'、'upload-controller' 等)限 perm users 表中 isAdmin 為 'y' 者(一般使用者即使本函數放行亦被拒，回 userNotAdmin)，故本函數不必再以 from 區分系統管理者與一般使用者，但可再收緊；一般使用者查本人權限樹之 /api/getPerm(from 為 'getPerm')仍會呼叫本函數，勿回傳 user.isAdmin === 'y' 而擋掉他們。**勿以 isAdmin 判斷角色**：非系統管理者由本套件統一拒絕並讓畫面顯示「無權進入權限後台」；若本函數先否決非系統管理者，使用者只會看到一般的「拒絕登入」並被轉址，看不到原因。本函數否決者（回傳false或拋錯，應只為非角色因素，如來源網段、系統別）一律回 userNoPermission，畫面為「拒絕登入」並轉址至opt.urlRedirect（開發環境延遲60秒）
- * @param {Function} verifyAppUser 輸入驗證應用程序使用者身份之處理函數，函數會傳入使用者資訊物件(外部getUserByToken反查結果之淺層副本)與來源字串from，通過此函數識別後回傳布林值(可為Promise)，允許使用者回傳true，反之回傳false；函數拋錯或reject時視同回傳false。本函數通過後，本套件**另自行要求系統管理者等級**(應用系統路由 /api/getPermUserInfor、/syncAndReplaceTabs)：呼叫者在權限系統users表者以該列為準(須有效且isAdmin為'y')，不在表者只看反查結果isAdmin為'y'(不要求isApp與'app:'前綴)，一般使用者、使用者用途綁一般使用者、不在表且isAdmin非'y'者即使本函數放行亦被拒(userNotAdmin)，故本函數不必再以isAdmin判斷，但可再收緊(只能更嚴)；系統服務用途(不在表、isApp與isAdmin皆為'y'、id以'app:'開頭)亦會經本函數用於後台登入檢查與資料通道各入口(from 為 'getUserByToken'、'main'、'upload-controller' 等)，本函數否決者回 userNoPermission
+ * @param {Function} verifyClientUser 輸入驗證瀏覽使用者身份之處理函數，函數會傳入使用者資訊物件(perm users 表之列)與來源字串from，通過此函數識別後回傳布林值(可為Promise)，允許使用者回傳true，反之回傳false。from 值域: 'getUserByToken'(登入)、'getPerm'(api/getPerm)、以及資料通道之 apiType 'main'(RPC 與 ORM 執行; 連線閘驗標頭 token、執行身分〔getUserIdByToken〕驗請求本體 __sysToken__, 兩者各經本函數一次, 本體 token 與標頭 token 不同時兩個使用者各自驗證)、'upload-controller'、'upload-slice'、'download-get-filename'、'download-get-file'、'download'；資料通道與登入採同一授權強度(反查 perm users 且 isActive='y' 後再經本函數)；函數拋錯或reject時視同回傳false。本函數收到的是該列之淺層副本，改寫其欄位不影響本套件後續採用之執行身分與角色判定。本函數通過後，本套件另要求資料通道與後台登入(from 為 'getUserByToken'、'main'、'upload-controller' 等)限 perm users 表中 isAdmin 為 'y' 者(一般使用者即使本函數放行亦被拒，回 userNotAdmin)，故本函數不必再以 from 區分系統管理者與一般使用者，但可再收緊；一般使用者查本人權限樹之 /api/getPerm(from 為 'getPerm')仍會呼叫本函數，勿回傳 user.isAdmin === 'y' 而擋掉他們。**勿以 isAdmin 判斷角色**：非系統管理者由本套件統一拒絕並讓畫面顯示「無權進入權限後台」；若本函數先否決非系統管理者，使用者只會看到一般的「拒絕登入」並被轉址，看不到原因。**只有恰為true才通過**：回傳1、'y'、物件等非布林值者一律視為否決，並記一筆警告(只記型別)。本函數否決者（回傳true以外之值、拋錯或逾時，應只為非角色因素，如來源網段、系統別）一律回 userNoPermission，畫面為「拒絕登入」並轉址至opt.urlRedirect（開發環境延遲60秒）
+ * @param {Function} verifyAppUser 輸入驗證應用程序使用者身份之處理函數，函數會傳入使用者資訊物件(外部getUserByToken反查結果之淺層副本)與來源字串from，通過此函數識別後回傳布林值(可為Promise)，允許使用者回傳true，反之回傳false；函數拋錯、reject或逾時視同回傳false。**只有恰為true才通過**：回傳1、'y'、物件等非布林值者一律視為否決，並記一筆警告(只記型別)。本函數通過後，本套件**另自行要求系統管理者等級**(應用系統路由 /api/getPermUserInfor、/syncAndReplaceTabs)：呼叫者在權限系統users表者以該列為準(須有效且isAdmin為'y')，不在表者只看反查結果isAdmin為'y'(不要求isApp與'app:'前綴)，一般使用者、使用者用途綁一般使用者、不在表且isAdmin非'y'者即使本函數放行亦被拒(userNotAdmin)，故本函數不必再以isAdmin判斷，但可再收緊(只能更嚴)；系統服務用途(不在表、isApp與isAdmin皆為'y'、id以'app:'開頭)亦會經本函數用於後台登入檢查與資料通道各入口(from 為 'getUserByToken'、'main'、'upload-controller' 等)，本函數否決者回 userNoPermission
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Integer} [opt.serverPort=11006] 輸入伺服器通訊port，預設11006。註：原opt.useCheckUser、opt.getUserById、opt.useExcludeWhenNotAdmin已隨w-serv-orm 1.1.9移除，給予undefined、null、false以外之值時建構即拋錯(錯誤訊息出自w-serv-orm之checkOptRemoved，並記srLog)；資料通道之使用者授權由verifyConn(verifyClientUser)負責、表操作只開放select，刪除該三鍵即可，無須替代設定
+ * @param {Integer} [opt.serverPort=11006] 輸入伺服器通訊port，為1至65535之整數，數字字串亦可，未給時為11006，給了而無效(含0)則於建構時拋錯，預設11006。註：原opt.useCheckUser、opt.getUserById、opt.useExcludeWhenNotAdmin已隨w-serv-orm 1.1.9移除，給予undefined、null、false以外之值時建構即拋錯(錯誤訊息出自w-serv-orm之checkOptRemoved，並記srLog)；資料通道之使用者授權由verifyConn(verifyClientUser)負責、表操作只開放select，刪除該三鍵即可，無須替代設定
  * @param {Object} [opt.webName={}] 輸入站台名稱物件，至少包含語系eng與cht鍵的名稱，預設{}
  * @param {Object} [opt.webDescription={}] 輸入站台描述物件，至少包含語系eng與cht鍵的名稱，預設{}
  * @param {String} [opt.webLogo=''] 輸入站台logo字串，採base64格式，預設''
  * @param {String} [opt.subfolder=''] 輸入站台所在子目錄字串，提供站台位於內網採反向代理進行服務時，故需支援位於子目錄情形，預設''
  * @param {String} [opt.urlRedirect=''] 輸入錯誤時自動轉址字串，提供站台例如無法登入或驗證失敗時須自動轉址，預設''
- * @param {String} [opt.mappingBy='id'] 輸入外部系統識別使用者token後所提供之資料物件，與權限系統之使用者資料物件，兩者間查找之對應欄位，可選'id'、'email'、'name'，未給或非此三者時為'id'，預設'id'。對應鍵須能唯一指出使用者：mappingBy為'email'或'name'時，外部同步(syncAndReplaceTabs)users之有效(isActive為'y')列，該欄位須為非空字串且與本批及其他from之有效列皆不重複(違規整批拒收invalidRows)；登入查找以對應鍵於權限系統users命中多於1筆有效使用者時一律拒絕(ambiguousUserFromPerm)，不取首筆；mappingBy為'id'(預設)時，後台列(from為空)以其id對應外部token使用者之id，外部同步列(from非空)則以其來源鍵srcKey對應(外部列之id為本系統配發之內部主鍵，不是登入識別；升版前同步寫入、尚無srcKey之舊外部列在首次匯入補上srcKey前暫以id對應)，並防止撞值(登入識別值須跨全表唯一，不論isActive、含他來源外部列；不同外部系統之使用者id碰撞常見而非同一人，已停用者之token不得對到他來源之有效列)：外部同步(syncAndReplaceTabs)批次內任一列之srcKey等於他來源任一既有列之登入識別值(後台列id、他來源外部列srcKey)時整批拒收(loginIdCollision，零寫入，請部署方改用可唯一對應之鍵，如以email對應並將mappingBy設為'email')、後台存檔(updateUsers)新增或改變之後台列id撞到任一外部列srcKey時整次拒收(loginIdCollision，零變更)，登入時若命中多於1筆(不論有效與否)則拒絕(ambiguousUserFromPerm)、恰命中1筆但已停用視同查無(cannotGetUserFromPerm)；mappingBy為'id'時getPermUserInfor之userId亦依此對應解析(外部列傳其srcKey、後台列傳id，不是內部id；命中多筆拒絕ambiguousUserFromPerm)，'email'／'name'時userId仍為perm內部id；升版前既有之跨來源重複srcKey歷史資料不阻擋存檔，但登入一律拒絕，請依README Upgrade Notes盤點處置
+ * @param {String} [opt.mappingBy='id'] 輸入外部系統識別使用者token後所提供之資料物件，與權限系統之使用者資料物件，兩者間查找之對應欄位，可選'id'、'email'、'name'，未給時為'id'，給了而非此三者則於建構時拋錯，預設'id'。對應鍵須能唯一指出使用者：mappingBy為'email'或'name'時，外部同步(syncAndReplaceTabs)users之有效(isActive為'y')列，該欄位須為非空字串且與本批及其他from之有效列皆不重複(違規整批拒收invalidRows)；登入查找以對應鍵於權限系統users命中多於1筆有效使用者時一律拒絕(ambiguousUserFromPerm)，不取首筆；mappingBy為'id'(預設)時，後台列(from為空)以其id對應外部token使用者之id，外部同步列(from非空)則以其來源鍵srcKey對應(外部列之id為本系統配發之內部主鍵，不是登入識別；升版前同步寫入、尚無srcKey之舊外部列在首次匯入補上srcKey前暫以id對應)，並防止撞值(登入識別值須跨全表唯一，不論isActive、含他來源外部列；不同外部系統之使用者id碰撞常見而非同一人，已停用者之token不得對到他來源之有效列)：外部同步(syncAndReplaceTabs)批次內任一列之srcKey等於他來源任一既有列之登入識別值(後台列id、他來源外部列srcKey)時整批拒收(loginIdCollision，零寫入，請部署方改用可唯一對應之鍵，如以email對應並將mappingBy設為'email')、後台存檔(updateUsers)新增或改變之後台列id撞到任一外部列srcKey時整次拒收(loginIdCollision，零變更)，登入時若命中多於1筆(不論有效與否)則拒絕(ambiguousUserFromPerm)、恰命中1筆但已停用視同查無(cannotGetUserFromPerm)；mappingBy為'id'時getPermUserInfor之userId亦依此對應解析(外部列傳其srcKey、後台列傳id，不是內部id；命中多筆拒絕ambiguousUserFromPerm)，'email'／'name'時userId仍為perm內部id；升版前既有之跨來源重複srcKey歷史資料不阻擋存檔，但登入一律拒絕，請依README Upgrade Notes盤點處置
  * @param {Boolean} [opt.cascadeRename=true] 輸入群組、權限改名時是否連帶更新引用它之授權字串(users.cgrups、grups.cpemis)，預設true。改名以主鍵id判定(同id異名)，後台整表儲存與外部同步(同一from內)皆適用，於同一次寫入內改寫並可能寫入外部來源之users列之cgrups；給false則不連帶(引用成為懸空，視同引用查無對象而收嚴並於頁面提示)。群組、權限、標的被刪除時之引用連帶清理(users.cgrups、grups.cpemis、pemis.crules)不受此設定影響
  * @param {String} [opt.lockExternalRows='y'] 輸入後台是否不得改外部列(from為非空字串，即經syncAndReplaceTabs由外部來源同步之列)，可選'y'或'n'，預設'y'。'y'時伺服端強制：後台新增列from須為空字串、外部列不可刪除、不可改from、身分/結構欄(指派欄與順序以外之欄位)不可改，違規整次拒收(saveFromNotAllowed／saveExternalRowChanged)；授權指派欄(users.cgrups、grups.cpemis、pemis.crules)後台可寫，但須附載入基準(用戶端自動附帶)，無基準者拒收(saveBaselineRequired)；外部列之order由外部擁有、後台儲存不重編。給'n'回到舊行為(僅保留from須為字串之檢查)。升版後既有庫中from為非空字串之列即視為外部列而唯讀，請先以g_fixFromType.mjs／g_purgeFrom.mjs盤點(見README Upgrade Notes)
+ * @param {Integer} [opt.checkTimeoutMs=10000] 輸入三個注入函數(getUserByToken、verifyClientUser、verifyAppUser)每次呼叫之時限，單位毫秒，為1至2147483647之整數，未給或無效時為10000，逾時視同查無使用者或未通過；同一值亦作為w-serv-hapi身分檢查之時限，預設10000
  * @param {String} [opt.logFd='./logs'] 輸入log紀錄儲存位置字串，預設'./logs'
  * @param {String} [opt.logInterval='hr'] 輸入log紀錄檔案拆檔時長字串，可選'hr'或'day'，預設'hr'
- * @param {Integer} [opt.logNumKeep=null] 輸入log檔保留數上限正整數，超出者自最舊刪除，未給採w-syslog預設(hr模式365*24、day模式365)，預設null
+ * @param {Integer} [opt.logNumKeep=null] 輸入log檔保留數上限，為1至1000000000之整數，數字字串亦可，給了而無效則於建構時拋錯，超出者自最舊刪除，未給採w-syslog預設(hr模式365*24、day模式365)，預設null
  * @returns {Object} 回傳w-serv-hapi之WServHapiServer事件物件，可監聽error事件；另提供ready函數(回傳promise，啟動成功resolve為hapi伺服器實體，失敗如埠被占用時reject)、stop函數(釋放資料同步等下游資源後停止伺服器)、getServer函數與getInstWConverServer函數。資料通道之表操作只開放select(新增、修改、刪除一律經updateTargets等函數)；設定錯誤(含已移除之opt鍵)於建構時同步拋出並記srLog
  * @example
  *
@@ -222,12 +229,17 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
     }
 
 
-    //serverPort
-    let serverPort = get(opt, 'serverPort')
-    if (!ispint(serverPort)) {
-        serverPort = 11006
-    }
-    serverPort = cint(serverPort)
+    //rd, opt 之讀取函數(wsemi getOptReader: 只讀自有鍵、每鍵只取一次, 跨套件規格〈輸入參數之檢測機制〉V4 / V11): 給了而無效即拋固定訊息之鍵(serverPort、mappingBy; logNumKeep 於 srLog.mjs)與 checkTimeoutMs 由此讀取,
+    //訊息為 'invalid opt.<鍵>: must be <允許之值>', 不帶輸入值; undefined、null 為未給, 空字串為給了. 先於 srLogInit 檢查: 設定錯誤時不建立 log 檔、不開資料庫(規則帳本 R-OPT-01, ADR-054)
+    let rd = getOptReader('w-web-perm', opt)
+
+
+    //serverPort, 給了而非 1 至 65535 之整數(數字字串亦可)即拋錯(同 w-web-api、w-web-sso), 不靜默改用預設埠; 0 亦拒: w-serv-hapi 之 port 不收 0, 收下會改聽另一個埠
+    let serverPort = rd.strictInt('serverPort', 11006, { use: 'port' }, 'an integer from 1 to 65535')
+
+
+    //checkTimeoutMs, 三個注入函數每次呼叫之時限(R-CHECK-01), 名稱、預設與檢核同 w-serv-hapi 之 opt.checkTimeoutMs(無效時用預設), 同一個值亦交給 w-serv-hapi(見 optWServHapiServer)
+    let checkTimeoutMs = rd.int('checkTimeoutMs', 10000, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')
 
 
     //webName
@@ -281,11 +293,8 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
     let widthUsersDescription = get(opt, 'widthUsersDescription', '')
 
 
-    //mappingBy
-    let mappingBy = get(opt, 'mappingBy', '')
-    if (mappingBy !== 'id' && mappingBy !== 'email' && mappingBy !== 'name') {
-        mappingBy = 'id'
-    }
+    //mappingBy, 決定以哪一欄認人: 給了而非三者之一即拋錯, 不靜默改用 'id'(R-OPT-01)
+    let mappingBy = rd.strictEnum('mappingBy', 'id', ['id', 'email', 'name'])
     // console.log('mappingBy', mappingBy)
 
 
@@ -327,15 +336,16 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
     //部署方常以 w-web-sso 對外 helper(≤1.1.4)包裝 getUserByToken, 其 reject 字串含已代入系統介接權杖與使用者權杖之完整網址.
     //包裝後失敗視同否定結果(getUserByToken → null 等同查無, verify* → false 等同無權限), 走各呼叫點既有分支回自家 key;
     //上游原文不回前端、不入 log, 只於此記 warn(白名單 key, 或型別與 Error.name). 同一次失敗 log 2~3 筆: 此處 warn(因) + 呼叫點 error(果).
+    //每次呼叫另有時限 checkTimeoutMs(逾時視同失敗, warn 為 { reason: 'timeout' }); 兩個 verify* 只有恰為 true 才通過(回傳非布林者視同 false, warn 為 { reason: 'notBoolean', upstreamType }), R-CHECK-01, ADR-054.
     //以下取代後, 本函數內除此三行外不得再直接使用原始參數(盤點見 sgud/rule/rulebook.md「權杖不外洩」, 測試 unit-wrapInjected WRAP-SITE-*)
     let logInjectFail = (label) => { //label 為下列三處固定之函數名字面值
         return (d) => {
             srLog.warn({ event: `inject-${label}-fail`, ...d })
         }
     }
-    getUserByToken = wrapInjected(getUserByToken, { failValue: null, onFail: logInjectFail('getUserByToken') })
-    verifyClientUser = wrapInjected(verifyClientUser, { failValue: false, onFail: logInjectFail('verifyClientUser') })
-    verifyAppUser = wrapInjected(verifyAppUser, { failValue: false, onFail: logInjectFail('verifyAppUser') })
+    getUserByToken = wrapInjected(getUserByToken, { failValue: null, timeoutMs: checkTimeoutMs, onFail: logInjectFail('getUserByToken') })
+    verifyClientUser = wrapInjected(verifyClientUser, { failValue: false, onlyTrue: true, timeoutMs: checkTimeoutMs, onFail: logInjectFail('verifyClientUser') })
+    verifyAppUser = wrapInjected(verifyAppUser, { failValue: false, onlyTrue: true, timeoutMs: checkTimeoutMs, onFail: logInjectFail('verifyAppUser') })
 
 
     //WServOrm, 唯一給的設定為 funLog(w-serv-orm 1.1.10 起已移除之三鍵不得給, 見上 checkOptRemoved; 不開 useCache):
@@ -532,7 +542,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         if (ispm(b)) {
             b = await b
         }
-        if (!b) {
+        if (b !== true) {
             srLog.error({ event, msg: 'userNoPermission', from })
             return Promise.reject(`userNoPermission`)
         }
@@ -614,7 +624,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         }
 
         //check
-        if (!b) {
+        if (b !== true) {
             console.log('user', getDiagShape(user))
             srLog.error({ event: 'getAndVerifyClientUser-error', msg: 'userNoPermission', from })
             return Promise.reject(`userNoPermission`)
@@ -683,7 +693,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         }
 
         //check
-        if (!b) {
+        if (b !== true) {
             console.log('user', getDiagShape(user))
             srLog.error({ event: 'getAndVerifyAppUser-error', msg: 'userNoPermission', from })
             return Promise.reject(`userNoPermission`)
@@ -751,7 +761,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         let rows = get(payload, 'rows', [])
 
         //check
-        if (!isearr(rows)) {
+        if (!isarr1(rows)) {
             console.log('payload', getDiagShape(payload))
             srLog.error({ event: 'parsePayload-error', msg: 'invalidRowsInPayload' })
             return Promise.reject(`invalidRowsInPayload`)
@@ -804,10 +814,28 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         }
         catch (err) {
             ok = false
+            srLog.warn({ event: 'requireAdmin-read-fail', err: getDiagBriefErr(err, LOG_ERR_OPT), funcName, userId }) //讀庫失敗之原因(摘要); 處置同不符, 仍記下方 requireAdmin-error 並拒絕
         }
         if (!ok) { //縱深防禦: 資料通道已於連線閘與執行身分要求系統管理者(R-ADMIN-ONLY-01), 此處對新鮮讀取之列再判一次(連線後角色被降級之競態)
             srLog.error({ event: 'requireAdmin-error', msg: 'userNotAdmin', funcName, userId })
             return Promise.reject('userNotAdmin')
+        }
+        return true
+    }
+
+
+    //requireEditable: 畫面為唯讀者, 後端亦拒絕由畫面呼叫之對應更新函數(R-EDITMODE-01, ADR-054): 能送出該函數之畫面皆唯讀(判準 editMode.mjs, 與前端 LayoutContent*.vue 之條件相同)即 reject 固定語系鍵 saveTableReadOnly、零寫入.
+    //於 requireAdmin 之後呼叫(先驗身分, 非系統管理者之回應不因設定而異); 外部同步 /syncAndReplaceTabs 與維護工具不經此處, 不受影響
+    let isFuncEditable = createFuncEditable({
+        targets: { showMode: showModeEditTargets, mode: modeEditTargets },
+        pemis: { showMode: showModeEditPemis, mode: modeEditPemis },
+        grups: { showMode: showModeEditGrups, mode: modeEditGrups },
+        users: { showMode: showModeEditUsers, mode: modeEditUsers },
+    })
+    let requireEditable = async (userId, funcName) => {
+        if (!isFuncEditable(funcName)) {
+            srLog.error({ event: 'requireEditable-error', msg: 'saveTableReadOnly', funcName, userId })
+            return Promise.reject('saveTableReadOnly')
         }
         return true
     }
@@ -934,6 +962,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
     catch (err) {
         console.log('generate entry error', getDiagBriefErr(err))
         console.log(`can not generate ${fnEntryOut}`)
+        srLog.error({ event: 'boot-genEntry', key: 'entryHtmlFailed', err: getDiagBriefErr(err, LOG_ERR_OPT) }) //服務照常(API 不受影響, 只是前端入口頁未更新); 事件名同 w-web-sso
     }
 
 
@@ -946,11 +975,71 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
     let routeResult = createRouteResult({ srLog })
 
 
-    //apis
+    //verifySyncCaller: POST /syncAndReplaceTabs 之呼叫者驗證(query 之 token → getAndVerifyAppUser), 通過者回傳執行身分之 userId, 否則 reject 固定語系鍵.
+    //收取請求本體之前(checkSyncCaller)與處理函數內各呼叫一次, 判準與回覆之鍵只有這一份
+    let verifySyncCaller = async (req) => {
+        //提供對象為node使用者, 須為系統管理者, 須先檢測token是否有效, 再進行數據變更
+
+        //token
+        let token = get(req, 'query.token', '')
+
+        //check
+        if (!isestr(token)) {
+            console.log('req.query', getDiagShape(get(req, 'query')))
+            console.log('token', maskDiagToken(token))
+            console.log('[API]syncAndReplaceTabs/check token: invalid token')
+            srLog.error({ event: 'api/syncAndReplaceTabs-error', msg: 'tokenNoPermission' })
+            return Promise.reject(`tokenNoPermission`)
+        }
+
+        //getAndVerifyAppUser, 先驗身分(含系統管理者等級, R-APP-TOKEN-01)再驗 keyTable 等參數(P-5): 未通過驗證者之回應與 srLog 皆與 keyTable 無關, 不得由參數錯誤鍵之差異探測表名
+        let user = await getAndVerifyAppUser(token, 'syncAndReplaceTabs')
+
+        //check user
+        if (!iseobj(user)) {
+            console.log('token', maskDiagToken(token))
+            console.log('[API]syncAndReplaceTabs/check user: invalid user')
+            srLog.error({ event: 'api/syncAndReplaceTabs-error', msg: 'tokenNoPermission' })
+            return Promise.reject(`tokenNoPermission`)
+        }
+
+        //userId
+        let userId = get(user, 'id', '')
+
+        //check userId
+        if (!isestr(userId)) {
+            console.log('token', maskDiagToken(token))
+            console.log('user', getDiagShape(user))
+            console.log('[API]syncAndReplaceTabs/check userId: invalid userId')
+            srLog.error({ event: 'api/syncAndReplaceTabs-error', msg: 'tokenNoPermission' })
+            return Promise.reject(`tokenNoPermission`)
+        }
+
+        return userId
+    }
+
+
+    //checkSyncCaller: 於收取請求本體之前驗證 /syncAndReplaceTabs 之呼叫者(跨套件規格〈服務端之檢測原則〉D3; 規則帳本 R-SYNC-PREAUTH-01, ADR-054): hapi 於 onPreAuth 之後才讀本體, 未通過者於此即回覆, 不讀本體.
+    //回覆與處理函數內驗證失敗者相同(HTTP 200、{ state:'error', msg:<語系鍵> }). 不改用 gate 'login': 該關卡驗的是 Authorization 標頭之使用者權杖(verifyConn), 本路由驗的是 query 之應用系統權杖, 且其回覆為 401
+    let checkSyncCaller = async (req, h) => {
+        if (req.route.path !== '/syncAndReplaceTabs' || req.route.method !== 'post') {
+            return h.continue
+        }
+        let r = await pm2resolve(verifySyncCaller)(req)
+        if (r.state === 'success') {
+            return h.continue
+        }
+        return h.response(routeResult(r, 'api/syncAndReplaceTabs-error')).takeover()
+    }
+
+
+    //apis, gate 為 w-serv-hapi 1.1.93 起每條路由必填之存取宣告: 四條皆為 'public'(框架不代驗), 身分由各路由自行驗證——getUserByToken／getPerm 驗 client 使用者, getPermUserInfor／syncAndReplaceTabs 驗 app 使用者;
+    //不可改 'login': verifyConn 要求系統管理者, 會擋下以 /api/getPerm 查本人權限樹之一般使用者, 且失敗之回覆形狀不同. 「哪條路由由誰能使用」之對照表見 test/tools/accessTable.mjs(R-ACCESS-01)
     let apis = [
 
         {
             method: 'GET',
+            gate: 'public', //身分由 handler 自行驗證(見上)
             path: '/api/getUserByToken', //未登入主頁時需先檢測token, getUserByToken為w-ui-loginout預設值, 若要更改兩邊須同時修改
             handler: async function (req, res) {
                 // console.log('getUserByToken', req)
@@ -999,6 +1088,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         },
         {
             method: 'GET',
+            gate: 'public', //身分由 handler 自行驗證(見上)
             path: '/api/getPerm',
             handler: async function (req, res) {
                 // console.log('getPerm', req)
@@ -1075,6 +1165,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         },
         {
             method: 'GET',
+            gate: 'public', //身分由 handler 自行驗證(見上)
             path: '/api/getPermUserInfor',
             handler: async function (req, res) {
                 // console.log('getPermUserInfor', req)
@@ -1151,48 +1242,16 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         },
         {
             method: 'POST',
+            gate: 'public', //身分由 checkSyncCaller(收取本體之前)與 handler 各驗一次(見上)
             path: '/syncAndReplaceTabs',
             handler: async function (req, res) {
                 // console.log('syncAndReplaceTabs', req)
                 // console.log('syncAndReplaceTabs payload', req.payload)
 
                 async function core() {
-                    //提供對象為node使用者, 須為系統管理者, 須先檢測token是否有效, 再進行數據變更
 
-                    //token
-                    let token = get(req, 'query.token', '')
-
-                    //check
-                    if (!isestr(token)) {
-                        console.log('req.query', getDiagShape(get(req, 'query')))
-                        console.log('token', maskDiagToken(token))
-                        console.log('[API]syncAndReplaceTabs/check token: invalid token')
-                        srLog.error({ event: 'api/syncAndReplaceTabs-error', msg: 'tokenNoPermission' })
-                        return Promise.reject(`tokenNoPermission`)
-                    }
-
-                    //getAndVerifyAppUser, 先驗身分(含系統管理者等級, R-APP-TOKEN-01)再驗 keyTable 等參數(P-5): 未通過驗證者之回應與 srLog 皆與 keyTable 無關, 不得由參數錯誤鍵之差異探測表名
-                    let user = await getAndVerifyAppUser(token, 'syncAndReplaceTabs')
-
-                    //check user
-                    if (!iseobj(user)) {
-                        console.log('token', maskDiagToken(token))
-                        console.log('[API]syncAndReplaceTabs/check user: invalid user')
-                        srLog.error({ event: 'api/syncAndReplaceTabs-error', msg: 'tokenNoPermission' })
-                        return Promise.reject(`tokenNoPermission`)
-                    }
-
-                    //userId
-                    let userId = get(user, 'id', '')
-
-                    //check userId
-                    if (!isestr(userId)) {
-                        console.log('token', maskDiagToken(token))
-                        console.log('user', getDiagShape(user))
-                        console.log('[API]syncAndReplaceTabs/check userId: invalid userId')
-                        srLog.error({ event: 'api/syncAndReplaceTabs-error', msg: 'tokenNoPermission' })
-                        return Promise.reject(`tokenNoPermission`)
-                    }
+                    //verifySyncCaller, 收取本體之前已驗過一次(checkSyncCaller), 此處再驗: 執行身分以此次為準(本體收取期間權杖可能已失效)
+                    let userId = await verifySyncCaller(req)
 
                     //keyTable, 已通過身分驗證者才檢查
                     let keyTable = get(req, 'query.keyTable', '')
@@ -1252,6 +1311,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         apiName: 'api',
         apis,
         tokenType: 'Bearer',
+        checkTimeoutMs, //框架對 verifyConn、getUserIdByToken、authorizeExec 之時限: 與注入函數同值, 而前兩者內依序呼叫兩個注入函數, 故框架可能先到期(同為拒絕)
         verifyConn: async ({ apiType, authorization, query, headers, req }) => {
             // console.log('verifyConn', `apiType[${apiType}]`, `authorization[${authorization}]`)
 
@@ -1279,6 +1339,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
             //checkToken, 失敗一律回 false(傳輸層回 permission denied); reject 之 err key 記於 verifyConn log 之 msg
             let b = false
             let msg = ''
+            let t0 = performance.now()
             await p.checkToken(token, apiType)
                 .then(() => {
                     b = true
@@ -1288,6 +1349,12 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
                     msg = logMsgKey(err, (s) => toOutKey(s, '') !== '')
                 })
             // console.log('b', b)
+
+            //整段檢查已逾 checkTimeoutMs: 框架對本函數之時限與此同值且起算較早, 該請求已被拒絕, 故記為失敗而不記成通過(R-CHECK-01 第 6 點; 兩個注入函數各自未逾時而合計逾時者才會到此)
+            if (b && performance.now() - t0 >= checkTimeoutMs) {
+                b = false
+                msg = 'verifyConnTimeout'
+            }
 
             //ip, 對齊sso慣例x-forwarded-for取第1個, fallback到req remoteAddress, 取不到則略過
             let ip = get(headers, 'x-forwarded-for', '').split(',')[0].trim()
@@ -1359,7 +1426,7 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         operOrm: wrapOperOrm(procOrm, { srLog }),
         tableNamesExec,
         //資料通道只開 select(ADR-026、ADR-015 Update; 規則帳本 R-WSD-01): 前端同步只用 select, 寫入一律經 kpFunExt 之 updateXxx(lockSave、表鎖、寫入前驗證、整表比對);
-        //裸 insert/save/del/delAll 繞過上述不變式, 2026-10-14 起不開放(直呼回 invalid func[表名.方法]); 對自寫客戶端直呼裸表操作之部署方為行為變更(README Upgrade Notes)
+        //裸 insert/save/del/delAll 繞過上述不變式, 2026-10-14 起不開放(直呼回 can not find function); 對自寫客戶端直呼裸表操作之部署方為行為變更(README Upgrade Notes)
         methodsExec: ['select'],
         //authorizeExec: w-serv-webdata 1.1.7 起 useDbOrm:true 必填; 只對已取得 userId 之 select 放行(methodsExec 之外之第二道), 拒絕記 srLog event 'authorizeExec'.
         //連線者身分之授權在 verifyConn(getAndVerifyAdminUser: 完整驗證＋限系統管理者), 此處不重做
@@ -1370,22 +1437,27 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
             getWebInfor,
 
             //updateXxx 第 3 參 opt 為用戶端給之 { baseline, returnRows }(草稿載入基準, F-26, R-BASELINE-01; 是否於成功回傳附寫入後之列, 規格第 8 節), 其餘鍵一律不採納(pickKeysOnly 等為伺服端設定, 更不轉給 procOrm); 未給(舊客戶端)見 procCore 之處置
-            //四個寫入函數皆先經 requireAdmin(函數層級角色檢查, perm-run03 範圍四): 非 perm users 表中有效之系統管理者 → userNotAdmin、零寫入
+            //四個寫入函數皆先經 requireAdmin(函數層級角色檢查, perm-run03 範圍四): 非 perm users 表中有效之系統管理者 → userNotAdmin、零寫入;
+            //再經 requireEditable: 能送出該函數之畫面皆唯讀 → saveTableReadOnly、零寫入(R-EDITMODE-01)
             updateTargets: async (userId, rows, opt) => {
                 await requireAdmin(userId, 'updateTargets')
+                await requireEditable(userId, 'updateTargets')
                 return await pc.updateTargets(userId, rows, opt)
             },
             updatePemis: async (userId, rows, opt) => {
                 await requireAdmin(userId, 'updatePemis')
+                await requireEditable(userId, 'updatePemis')
                 return await pc.updatePemis(userId, rows, opt)
             },
             updateGrups: async (userId, rows, opt) => {
                 await requireAdmin(userId, 'updateGrups')
+                await requireEditable(userId, 'updateGrups')
                 return await pc.updateGrups(userId, rows, opt)
             },
             //updateUsers, modeEditUsers='for:grups' 時 API 與 UI 一致只採納既有使用者之 cgrups 變更, 身分欄/新增/刪除/順序以資料庫為準
             updateUsers: async (userId, rows, optClient) => {
                 await requireAdmin(userId, 'updateUsers')
+                await requireEditable(userId, 'updateUsers')
                 let opt = pickClientOpt(optClient)
                 if (modeEditUsers === 'for:grups') {
                     opt.pickKeysOnly = ['cgrups']
@@ -1431,6 +1503,19 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
         srLog.error({ event: 'WServHapiServer-init-error', msg: getDiagBriefErr(err, LOG_ERR_OPT) })
         throw err
     }
+
+
+    //掛載 checkSyncCaller: w-serv-gate 不收路由自帶之 options.ext.onPreAuth, 故掛於 hapi 伺服器. 於 onPreStart(開始監聽之前、全部路由註冊之後)才加, 使框架關卡之檢查先執行, 且監聽後之每一個請求皆已受檢;
+    //getServer 於建構後立即得到伺服器實體, 早於框架啟動伺服器(其啟動先等一輪計時器). 掛載失敗者記 srLog, 處理函數內之驗證仍在(未通過者零寫入), 只是本體會先被收取
+    instWServHapiServer.getServer()
+        .then((server) => {
+            server.ext('onPreStart', () => {
+                server.ext('onPreAuth', checkSyncCaller)
+            })
+        })
+        .catch((err) => {
+            srLog.error({ event: 'WServHapiServer-init-error', msg: getDiagBriefErr(err, LOG_ERR_OPT) })
+        })
 
 
     return instWServHapiServer

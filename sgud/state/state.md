@@ -4,6 +4,15 @@
 
 - 較早之歷輪紀錄 25 段已移至 `sgud/state/state_rounds_20261222.md`(只搬移、未改寫;需要某輪之細節時以代號或日期 Grep 該檔,不必整份讀入).
 
+## 近期進度(2026-12-28 wp1532: 檢查函數收緊與時限、設定給錯即拒絕啟動、唯讀頁後端亦拒絕、同步端點先驗證再收本體; 版本晚於 1.1.128)
+
+- **現況(完成)**: 規則與站點見 `rulebook_security_gate.md`(R-CHECK-01、R-OPT-01、R-EDITMODE-01、R-SYNC-PREAUTH-01、R-ACCESS-01、R-STA-GUARD-01), 設計見 ADR-054, 破壞性變更見 README〈Upgrade Notes〉第一則.
+- **依賴**: w-serv-hapi 1.1.94(每條路由須宣告 `gate`; 本套件四條皆 `'public'`, 身分由處理函數驗)、wsemi 1.9.129、w-serv-orm 1.1.97、w-syslog 1.0.111、w-component-vue 2.5.124; `engines.node` 為 `>=24`.
+- **全套(2026-12-28 09:19 起, 牆鐘 44 分)**: 5655 passing、0 failing、2 pending(`rest` 段 5240、`e2e` 段 415); `test/pics` 變動 0; `dist/` 於全套前重建.
+- **測試**: 新增 `unit-accessTable`、`unit-editMode`、`unit-staInforGuard`、`api-accessRoute`、`api-editModeSave`(後二者自起後端, 埠 8576).
+- **已知限制**: ①兩頁設定不同(如群組頁可編、使用者頁唯讀)時, 後端不另限制可改之欄位; ②同步端點未通過者之本體不收取, 本體很大而仍在傳送之請求端可能只看到連線中斷; ③時限對同步執行之注入函數無效.
+- **未改(範圍外之發現)**: `staLogsCore.mjs` 之 `if (errTemp)` 仍以錯誤值真假判斷失敗; `syncCore.mjs` 入口仍用 `isearr(rowsIn)`(回覆鍵相同).
+
 ## 近期進度(2026-12-15 pl207〔任務 20261215170300〕: 伺服器日誌(srLog)內容依跨套件規格 D6 整理、自寫遮罩函數退場改用 wsemi 共用函數; 修正輪＝單輪,未發布,待主控複審與全套)
 
 > 報告 `pl207-修正報告.md`(主控任務 20261215170300 之 agent-out); 帳本 R-LOG-01／R-LOG-02／R-LOG-03(`rulebook_security.md`)、ADR-053(`spec/設計要點與取捨.md`; 取代 ADR-023／040／045／046／047／051 中與 log 內容有關之敘述, 各舊則已加註); 回饋 `sgud/feedback/feedback.md` 第 18～20 列.

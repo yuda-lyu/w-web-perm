@@ -109,6 +109,59 @@ describe('unit-wwebperm-init (已移除設定之 fail-fast、資料通道授權�
         assert.strict.ok(!JSON.stringify(o).includes('has been removed'), 'srLog 此事件不得含錯誤原文(D6)')
     })
 
+    //R-OPT-01(ADR-054): 給了而無效之設定於建構時即拋固定訊息(不含輸入值), 不靜默改用預設; 先於建立 log 檔與開啟資料庫
+    //  輸入空間: serverPort 13 種(含 0、超出上限、十六進位文字、空字串、他型)、mappingBy 7 種、logNumKeep 9 種; 有效 {未給, null, 數字, 數字字串} 見 INIT-004
+    it('INIT-003 serverPort、mappingBy、logNumKeep 給了而無效 → 建構即拋固定訊息, 不建立 log 檔、不開資料庫', function() {
+        let msgs = {
+            serverPort: 'invalid opt.serverPort: must be an integer from 1 to 65535',
+            mappingBy: `invalid opt.mappingBy: must be one of 'id', 'email', 'name'`,
+            logNumKeep: 'invalid opt.logNumKeep: must be an integer from 1 to 1000000000',
+        }
+        let vals = {
+            serverPort: [0, '0', -1, 1.5, 65536, 70000, '', 'abc', '0x10', true, false, [], {}],
+            mappingBy: ['', 'ID', 'idd', 'from', 1, true, ['id']],
+            logNumKeep: [0, -1, 1.5, 'abc', '0x10', 1000000001, true, [], {}],
+        }
+        let cases = Object.keys(vals).flatMap((k) => vals[k].map((v, i) => ({ k, v, url: path.join(fdTmp, `db-003-${k}-${i}`), logFd: path.join(fdTmp, `logs-003-${k}-${i}`) })))
+        let rs = runChild(cases)
+        assert.strict.equal(rs.length, 29)
+        rs.forEach((r, i) => {
+            let label = `${cases[i].k}=${JSON.stringify(cases[i].v)}`
+            assert.strict.deepEqual({ threw: r.threw, msg: r.msg, dbExists: r.dbExists }, { threw: true, msg: msgs[cases[i].k], dbExists: false }, label)
+            assert.strict.equal(fs.existsSync(cases[i].logFd), false, `${label}: 不得建立 log 資料夾`)
+        })
+    })
+
+    it('INIT-004 有效與未給者照常建構: serverPort 未給或 null 為 11006, 數字字串同數字; mappingBy、logNumKeep 之合法值與空值不拋', function() {
+        let cases = [
+            { k: 'serverPort', v: null, expPort: 11006 },
+            { k: 'serverPort', v: 8549, expPort: 8549 },
+            { k: 'serverPort', v: '8549', expPort: 8549 },
+            { k: 'webLogo', v: '', noPort: true, expPort: 11006 }, //未給 serverPort 鍵
+            ...[null, 'id', 'email', 'name'].map((v) => ({ k: 'mappingBy', v, expPort: 8549 })),
+            ...[null, '', 1, '2', 1000000000].map((v) => ({ k: 'logNumKeep', v, expPort: 8549 })),
+        ].map((c, i) => ({ ...c, url: path.join(fdTmp, `db-004-${i}`), logFd: path.join(fdTmp, `logs-004-${i}`) }))
+        let rs = runChild(cases)
+        rs.forEach((r, i) => {
+            assert.strict.deepEqual({ threw: r.threw, msg: r.msg, port: r.port }, { threw: false, msg: undefined, port: cases[i].expPort }, `${cases[i].k}=${JSON.stringify(cases[i].v)}`)
+        })
+        assert.strict.equal(rs.length, 13)
+    })
+
+    //R-CHECK-01: 時限之名稱、預設與檢核同 w-serv-hapi; 不實際等 10 秒, 以靜態釘住(行為見 api-accessRoute AR-004)
+    it('SITE-OPT-002 checkTimeoutMs 之預設與檢核同 w-serv-hapi; 嚴格檢查之三鍵先於 srLogInit 或於其內', function() {
+        let code = sourceLines(fpWWebPerm, 'code').map((l) => l.text).join('\n')
+        let line = `rd.int('checkTimeoutMs', 10000, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')`
+        assert.strict.equal(code.split(line).length, 2, 'WWebPerm.mjs')
+        assert.strict.equal(code.split(`let rd = getOptReader('w-web-perm', opt)`).length, 2, '無效而改用預設者之警告須以套件名起首')
+        let codeHapi = fs.readFileSync(path.join(projRoot, 'node_modules', 'w-serv-hapi', 'src', 'WServHapiServer.mjs'), 'utf8')
+        assert.strict.equal(codeHapi.split(line).length, 2, 'w-serv-hapi')
+        let iLog = code.indexOf('let srLog = srLogInit(opt)')
+        for (let s of ['rd.strictInt(\'serverPort\'', 'rd.strictEnum(\'mappingBy\'']) {
+            assert.strict.ok(code.indexOf(s) > 0 && code.indexOf(s) < iLog, `${s} 須先於 srLogInit`)
+        }
+    })
+
     //R-ORM-03: 可執行碼不得讀取或轉交三鍵(spec 作廢紀錄與 JSDoc 不在可執行碼內)
     it('SITE-OPT-001 WWebPerm 可執行碼不讀取、不轉交三鍵; checkOptRemoved 於 srLogInit 之後、WServOrm 之前', function() {
         let ls = sourceLines(fpWWebPerm, 'code')

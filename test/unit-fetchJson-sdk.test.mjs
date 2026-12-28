@@ -5,7 +5,10 @@
 //  provideTabs: 同 perm.conn 之 reject 型別; envelope success → resolve msg
 //以 node 內建 http 起本機臨時伺服器模擬各回應, 不依賴專案後端(純單元層)。
 import assert from 'assert'
+import fs from 'fs'
 import http from 'http'
+import path from 'path'
+import { fileURLToPath, pathToFileURL } from 'url'
 import fetchJson from '../src/fetchJson.mjs'
 import getPerm from '../src/getPerm.mjs'
 import getPermUserInfor from '../src/getPermUserInfor.mjs'
@@ -107,6 +110,32 @@ describe('unit-fetchJson-sdk', function() {
         await assert.rejects(() => getPermUserInfor(`${base}/http500?token={sysToken}&userId={userId}`, 't', 'u'), (e) => e === 'cannotGetUserByUrl')
         await assert.rejects(() => getPermUserInfor(`${base}/notjson?token={sysToken}&userId={userId}`, 't', 'u'), (e) => e === 'cannotGetUserDataByUrl')
         await assert.rejects(() => getPermUserInfor(`${base}/err?token={sysToken}&userId={userId}`, 't', 'u'), (e) => e === 'cannotGetUserDataByUrl')
+    })
+
+    //是否失敗以旗標判斷, 不以錯誤值之真假判斷: 取得函數以 null 等假值 reject 者仍為取得失敗, 不得繼續讀取不存在之結果而回另一個鍵
+    //fetchJson 現只以物件 reject, 故以逐字複本加替身(只換 fetchJson.mjs)造出此情形; 複本在 test/_tmp/fetchJsonSdk/, 用畢刪除
+    it('FJ-014 取得函數以假值(null、undefined、空字串、0、false)reject → getPerm、getPermUserInfor 仍 reject cannotGetUserByUrl', async function() {
+        let projRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+        let fd = path.join(projRoot, 'test', '_tmp', 'fetchJsonSdk')
+        fs.rmSync(fd, { recursive: true, force: true })
+        fs.mkdirSync(fd, { recursive: true })
+        try {
+            for (let fn of ['getPerm.mjs', 'getPermUserInfor.mjs']) {
+                fs.copyFileSync(path.join(projRoot, 'src', fn), path.join(fd, fn))
+            }
+            fs.writeFileSync(path.join(fd, 'fetchJson.mjs'), 'export default async () => Promise.reject(globalThis.__fjRejectValue)\n', 'utf8')
+            let { default: getPermT } = await import(pathToFileURL(path.join(fd, 'getPerm.mjs')).href)
+            let { default: getPermUserInforT } = await import(pathToFileURL(path.join(fd, 'getPermUserInfor.mjs')).href)
+            for (let v of [null, undefined, '', 0, false, { kind: 'request' }]) {
+                globalThis.__fjRejectValue = v
+                await assert.rejects(() => getPermT('http://127.0.0.1/x?token={token}', 'tk'), (e) => e === 'cannotGetUserByUrl', `getPerm: ${JSON.stringify(v)}`)
+                await assert.rejects(() => getPermUserInforT('http://127.0.0.1/x?token={sysToken}&userId={userId}', 't', 'u'), (e) => e === 'cannotGetUserByUrl', `getPermUserInfor: ${JSON.stringify(v)}`)
+            }
+        }
+        finally {
+            delete globalThis.__fjRejectValue
+            fs.rmSync(fd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+        }
     })
 
     //perm.conn: 成功 resolve envelope msg 並可 active(); 失敗 reject 型別

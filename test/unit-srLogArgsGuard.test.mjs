@@ -35,10 +35,11 @@ const EXCEPTIONS = [
 
 //各檔之站點數(AST 計; 與另一種計法相符, 見 SG-002); 其餘檔 0
 const SITES = {
-    'server/WWebPerm.mjs': 54,
+    'server/WWebPerm.mjs': 58,
     'server/cascadeWrite.mjs': 3,
     'server/dataChannel.mjs': 2,
     'server/procCore.mjs': 25,
+    'server/procStaInfor.mjs': 1,
     'server/routeResult.mjs': 1,
     'server/staLogs/staLogsCore.mjs': 2,
     'server/syncCore.mjs': 27,

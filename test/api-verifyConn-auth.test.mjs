@@ -105,7 +105,7 @@ describe('api-verifyConn-auth', function() {
         assert.strict.deepEqual((r.output || []).slice().sort(), expected)
     })
 
-    it('DC-WRITE-001-raw-writes-rejected：直呼裸 insert/save/del/delAll 一律回 invalid func[表名.方法] 且資料不變', async function() {
+    it('DC-WRITE-001-raw-writes-rejected：直呼裸 insert/save/del/delAll 一律回 can not find function 且資料不變', async function() {
         let snap = async () => JSON.stringify((await readTable('targets')).sort((a, b) => String(a.id).localeCompare(String(b.id))))
         let base = sortByOrder(await readTable('targets'))
         let snap0 = await snap()
@@ -120,12 +120,12 @@ describe('api-verifyConn-auth', function() {
             for (let [fn, arg] of calls) {
                 let r = await callRpc(fn, [arg], TOKEN_ADMIN)
                 assert.strict.equal(r.ok, false, `${fn} 應被拒, 實得 ${JSON.stringify(r).slice(0, 300)}`)
-                assert.strict.equal(r.msg, `invalid func[${fn}]`, `${fn} 應不在函數清單`)
+                assert.strict.equal(r.msg, 'can not find function', `${fn} 應不在函數清單, 實得 ${JSON.stringify(r).slice(0, 200)}`)
             }
             for (let t of ['grups', 'pemis', 'users']) {
                 for (let m of ['insert', 'save', 'del', 'delAll']) {
                     let r = await callRpc(`${t}.${m}`, [{ id: '__none__' }], TOKEN_ADMIN)
-                    assert.strict.equal(r.msg, `invalid func[${t}.${m}]`, `${t}.${m} 應不在函數清單, 實得 ${JSON.stringify(r).slice(0, 200)}`)
+                    assert.strict.equal(r.msg, 'can not find function', `${t}.${m} 應不在函數清單, 實得 ${JSON.stringify(r).slice(0, 200)}`)
                 }
             }
             assert.strict.equal(await snap(), snap0, 'targets 資料須不變')

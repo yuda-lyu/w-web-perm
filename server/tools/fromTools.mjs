@@ -4,12 +4,12 @@
 //
 //共通安全機制(apply 之順序, 任一步失敗即中止、其後步驟不執行; 備份失敗時零寫入):
 //  1. 讀取四表並稽核／規劃; 無須處理者不備份、不寫入; 規劃被拒(如引用端含無法安全重新編碼之內容)者整體拒絕、零寫入
-//  2. (a) 備份整個資料庫(getDb.backup(woItems), 落點為模組載入時之工作目錄之 backup-時間.json, 同 g_backupDb.mjs; 可由 backupDb 注入)
+//  2. (a) 備份整個資料庫(getDb.backup(woItems), 落點為模組載入時之工作目錄之 backup-時間-識別碼.json, 同 g_backupDb.mjs; 可由 backupDb 注入)
 //  3. (b) 另匯出四表全部列為 json(backupPath; wx 建立, 不覆寫既有檔), 寫後讀回驗證筆數
 //  4. 重新讀取四表, 與規劃時逐表逐列比對(稽核後被他人改動者中止, 免以過期資料覆寫)
 //  5. 寫入(經 ORM; 引用端只改該欄位: save(…, { autoInsert: false }); 清除以 del): 逐筆結果不為成功者視為失敗並列出, 立即中止後續寫入
 //  6. 重新讀取四表, 與「預期結果」逐位元比對(fix: 該些列 from 改為 ''、其餘不變; purge: 規劃套用後之預測狀態), 另做不變式檢查
-//冪等: 失敗後修正原因可原樣重跑同一指令(已完成之部分於下次稽核不再出現), 不需手動還原; 要還原則依備份檔(資料庫備份 backup-時間.json 可由 w-serv-orm 之 recover 於清空資料表後還原; 四表全部列備份檔為 json).
+//冪等: 失敗後修正原因可原樣重跑同一指令(已完成之部分於下次稽核不再出現), 不需手動還原; 要還原則依備份檔(資料庫備份 backup-時間-識別碼.json 可由 w-serv-orm 之 recover 於清空資料表後還原; 四表全部列備份檔為 json).
 //備份檔含 email 等個資, 請妥善保管、勿外傳、勿納入版控.
 //
 //輸出(stdout)可列主鍵 id 與群組／權限／標的名稱, 不列使用者姓名與 email(同 authRefsAudit 之慣例); 不寫 srLog(離線工具).
@@ -199,7 +199,7 @@ async function backupBefore(p) {
                 throw new Error(`backup file verification failed: ${t}`)
             }
         }
-        log(`已備份: 資料庫(backup-時間.json, 於工作目錄)、四表全部列 ${fp}`)
+        log(`已備份: 資料庫(backup-時間-識別碼.json, 於工作目錄)、四表全部列 ${fp}`)
     }
     catch (err) {
         return { stage: 'backupRows', err }
@@ -218,7 +218,7 @@ let mkFail = (res, log) => (stage, err) => {
         log(`已寫入 ${res.written.length} 筆, 失敗 ${res.failed.length} 筆${res.failed.length > 0 ? ': ' + res.failed.slice(0, 10).map((f) => `${f.table} id=${f.id}(${f.err})`).join('; ') : ''}`)
     }
     if (res.dbBackup || res.backupPath !== '') {
-        log(`請依備份檔還原(資料庫備份 backup-時間.json 於工作目錄${res.backupPath !== '' ? `; 四表全部列 ${res.backupPath}` : ''}); 本工具冪等, 修正原因後可原樣重跑同一指令`)
+        log(`請依備份檔還原(資料庫備份 backup-時間-識別碼.json 於工作目錄${res.backupPath !== '' ? `; 四表全部列 ${res.backupPath}` : ''}); 本工具冪等, 修正原因後可原樣重跑同一指令`)
     }
     return res
 }

@@ -124,11 +124,12 @@ export function mkProcOrm(ds, woItems) {
 //  WOrm 以替身建構子代之(建構子回傳既有替身表, 故 woItems 即傳入之替身, 測試對替身所做之故障注入與快照照常有效);
 //  使測試走真 procOrm(含 mustExist)、真 withTabLocks／guardWrite, 與 WWebPerm 內 WServOrm(ds, WOrm, url, db, { funLog }) 回傳物件同一組裝
 //  (WWebPerm 另給 funLog 把診斷輸出導入 srLog, R-ORM-DIAG-01; 此處不給, 診斷輸出照預設走 console——診斷輸出之去向見 test/unit-ormDiag.test.mjs)
-export function mkCore(ds, woItems) {
+//  opt 為交給 WServOrm 之設定(如 lockWaitMs), 未給即其預設
+export function mkCore(ds, woItems, opt = {}) {
     function WOrmReplica(opt) {
         return woItems[opt.cl]
     }
-    let so = WServOrm(ds, WOrmReplica, 'replica', 'replica')
+    let so = WServOrm(ds, WOrmReplica, 'replica', 'replica', opt)
     return {
         so,
         procOrm: so.procOrm,

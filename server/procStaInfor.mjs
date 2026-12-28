@@ -1,10 +1,13 @@
 import ot from 'dayjs'
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
+import isfun from 'wsemi/src/isfun.mjs'
 import cache from 'wsemi/src/cache.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import staEvent from './staLogs/staEvent.callWorker.mjs'
 import staEventTable from './staLogs/staEventTable.callWorker.mjs'
-import { parseTimeLength } from './staLogs/staLogsCore.mjs'
+import { parseTimeLength, normTimeInterval } from './staLogs/staLogsCore.mjs'
+import { LOG_ERR_OPT } from './srLog.mjs'
 
 
 //mock 之事件名單：
@@ -80,6 +83,14 @@ function proc(opt = {}) {
     let srLog = get(opt, 'srLog', null)
 
 
+    //logFail: 掃描失敗之原因(摘要, 不寫原文)記 warn; 處置不變, 前端仍得固定鍵. 未給 srLog 者(單元測試、直接使用)不記; event 為下列兩處固定之字面值
+    let logFail = (event, err) => {
+        if (srLog && isfun(srLog.warn)) {
+            srLog.warn({ event, err: getDiagBriefErr(err, LOG_ERR_OPT) })
+        }
+    }
+
+
     //getStaEvent
     let _getStaEvent = async (timeLength = 7, timeInterval = 'hr') => {
 
@@ -104,13 +115,17 @@ function proc(opt = {}) {
             return Promise.reject('errTimeLengthInvalid')
         }
 
+        //ti: 時間單位先正規化為 'day' 或 'hr'(判準同掃描核心: 非 'day' 一律視同 'hr')再入快取鍵與查詢, 使同一查詢只有一個鍵, 快取筆數不隨呼叫端任意給值而增加
+        let ti = normTimeInterval(timeInterval)
+
         //cacheKey: 含 timeLength + timeInterval 避免不同分組互蓋快取
-        let cacheKey = `${nDay}:${timeInterval}`
+        let cacheKey = `${nDay}:${ti}`
 
         //wsemi ≥1.8.81 cache: 執行中共用 in-flight promise (併發不輪詢); timeFrom:'end' 使 30 秒自掃描完成起算; useCacheWhenError:false 失敗不快取且拋錯
         //(取代原「非陣列即 clear + reject」之繞道), 失敗一律 reject 'cannotGetStaEvent' 讓上層 (kpFunExt) 記 err key
-        let r = await ocGetStaEvent.getProxy(cacheKey, { fun: _getStaEvent, inputs: [nDay, timeInterval], timeExpired: 30 * 1000, timeFrom: 'end', useCacheWhenError: false }) //快取30秒
-            .catch(() => {
+        let r = await ocGetStaEvent.getProxy(cacheKey, { fun: _getStaEvent, inputs: [nDay, ti], timeExpired: 30 * 1000, timeFrom: 'end', useCacheWhenError: false }) //快取30秒
+            .catch((err) => {
+                logFail('getStaEvent-scan-fail', err)
                 return Promise.reject('cannotGetStaEvent')
             })
         if (!Array.isArray(r)) {
@@ -138,7 +153,8 @@ function proc(opt = {}) {
 
         //cache 選項同 getStaEvent
         let r = await ocGetStaEventTable.getProxy('staEventTable', { fun: _getStaEventTable, inputs: [], timeExpired: 30 * 1000, timeFrom: 'end', useCacheWhenError: false }) //快取30秒
-            .catch(() => {
+            .catch((err) => {
+                logFail('getStaEventTable-scan-fail', err)
                 return Promise.reject('cannotGetStaEventTable')
             })
         if (!Array.isArray(r)) {

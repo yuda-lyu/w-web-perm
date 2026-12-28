@@ -1118,6 +1118,7 @@ describe('unit-refAudit (懸空引用稽核與一次性清理)', function() {
             assert.deepStrictEqual(existsAtSave, [true, true, true], '寫入時引用端表備份檔已存在')
             assert.strictEqual(res.dbBackup, true)
             assert.strictEqual(res.backupPath, path.resolve(fp))
+            assert.ok(logs.includes(`已備份: 資料庫(backup-時間-識別碼.json, 於工作目錄)、引用端表全部列 ${path.resolve(fp)}`), '兩份備份之位置須告知')
             let back = JSON.parse(fs.readFileSync(fp, 'utf8'))
             for (let t of TABLES) {
                 assert.deepStrictEqual(back[t], fx[t], `備份檔 ${t} 須為寫入前全部列`)
@@ -1557,7 +1558,7 @@ describe('unit-refAudit (懸空引用稽核與一次性清理)', function() {
             assert.strictEqual(runCli(dir, ['--db']).status, 2)
         })
 
-        it('RA-053 g_authRefsClean.mjs --db --apply: 先備份(getDb.backup 之 backup-時間.json 與引用端表備份)再寫入、寫後 0 懸空、離開碼 0; 引用端表備份失敗 → 離開碼 1 且零寫入(資料庫備份已先產生)', async function() {
+        it('RA-053 g_authRefsClean.mjs --db --apply: 先備份(getDb.backup 之 backup-時間-識別碼.json 與引用端表備份)再寫入、寫後 0 懸空、離開碼 0; 引用端表備份失敗 → 離開碼 1 且零寫入(資料庫備份已先產生)', async function() {
             let fx = dirtyFx()
             let { dir, url } = await seed('cli2', fx)
             let rows0 = await readDb(url)
@@ -1567,8 +1568,8 @@ describe('unit-refAudit (懸空引用稽核與一次性清理)', function() {
             assert.strictEqual(bad.status, 1, bad.stdout + bad.stderr)
             assert.ok(bad.stdout.includes('階段 backupRows'))
             assert.strictEqual(norm(await readDb(url)), norm(rows0), '備份失敗時零寫入')
-            assert.strictEqual(filesOf(dir, /^backup-\d+\.json$/).length, 1, '資料庫備份先於(未發生之)寫入而產生')
-            for (let f of filesOf(dir, /^backup-\d+\.json$/)) {
+            assert.strictEqual(filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/).length, 1, '資料庫備份先於(未發生之)寫入而產生')
+            for (let f of filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/)) {
                 fs.rmSync(path.join(dir, f))
             }
 
@@ -1577,7 +1578,7 @@ describe('unit-refAudit (懸空引用稽核與一次性清理)', function() {
             let ok = runCli(dir, ['--db', url, '--apply', '--backup', fpRows])
             assert.strictEqual(ok.status, 0, ok.stdout + ok.stderr)
             assert.ok(ok.stdout.includes('已清理'))
-            let dbBk = filesOf(dir, /^backup-\d+\.json$/)
+            let dbBk = filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/)
             assert.strictEqual(dbBk.length, 1, 'getDb.backup 之備份檔')
             let bkDb = JSON.parse(fs.readFileSync(path.join(dir, dbBk[0]), 'utf8'))
             let users0 = bkDb.find((x) => x.name === 'users').data
@@ -1595,7 +1596,7 @@ describe('unit-refAudit (懸空引用稽核與一次性清理)', function() {
             assert.strictEqual(again.status, 0, again.stdout + again.stderr)
             assert.ok(again.stdout.includes('無須清理'))
             assert.strictEqual(fs.existsSync(path.join(dir, 'rows2.json')), false)
-            assert.strictEqual(filesOf(dir, /^backup-\d+\.json$/).length, 1)
+            assert.strictEqual(filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/).length, 1)
         })
 
         it('RA-054 g_authRefsClean.mjs 預設連線(不給 --db 時走 g_mOrm.mjs 之 ./db, 於工作目錄=臨時資料夾下執行, 不碰專案 ./db): 只列不改→--apply 清理→寫後 0 懸空、離開碼 0', async function() {
@@ -1611,7 +1612,7 @@ describe('unit-refAudit (懸空引用稽核與一次性清理)', function() {
             let rows1 = await readDb(url)
             assert.strictEqual(auditRefs(rows1).items.length, 0)
             assert.strictEqual(norm(rows1), norm(applyChanges(rows0, auditRefs(rows0).changes)))
-            assert.strictEqual(filesOf(dir, /^backup-\d+\.json$/).length, 1)
+            assert.strictEqual(filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/).length, 1)
             assert.strictEqual(filesOf(dir, /^authRefsClean-backup-\d+\.json$/).length, 1, '預設引用端表備份檔名 authRefsClean-backup-時間戳.json(於工作目錄)')
         })
 
@@ -1636,7 +1637,7 @@ describe('unit-refAudit (懸空引用稽核與一次性清理)', function() {
                 assert.ok(r.stdout.includes('階段 backupRows'))
                 assert.strictEqual(fs.statSync(mdb).size, sizeBefore, '資料庫檔未被覆寫')
                 assert.strictEqual(norm(await readDb(url)), norm(rows0), '零寫入')
-                for (let f of filesOf(dir, /^backup-\d+\.json$/)) {
+                for (let f of filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/)) {
                     fs.rmSync(path.join(dir, f)) //本案之資料庫備份(第 1 步)每輪清掉, 免同秒同名
                 }
             }

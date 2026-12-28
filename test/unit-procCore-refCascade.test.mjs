@@ -1668,7 +1668,7 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                 assert.strict.ok(isBrief(findLog(logs, 'updateGrups-error')[0].err))
             })
 
-            it(`RW-422 writeWithCascade 直接(真 procOrm 產生錯誤), 引用端 id 為${w.tag} → 重新拋出之錯誤(取其 message／字串)與 srLog 皆不含 id 任何片段, 且為 failed to save data: id[*]`, async function() {
+            it(`RW-422 writeWithCascade 直接(真 procOrm 產生錯誤), 引用端 id 為${w.tag} → 重新拋出之錯誤(取其 message／字串)與 srLog 皆不含 id 任何片段, 且為 failed to save data: data[2](只列資料位置)`, async function() {
                 let env = createEnv({ seed: addUsers(seedRows(), { id: w.id, cgrups: J({ G1: OR }) }) })
                 let { woItems, logs } = env
                 injectFault(woItems.users, 'save', { on: [1], mode: 'ok0', ids: [w.id] })
@@ -1681,7 +1681,7 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                 let e = await writeWithCascade({ plan, holdersOld, woItems, procOrm: env.core.procOrm, userId: 'id-op', srLog, writeMain: async () => 'MAIN' }).then(() => 'RESOLVED', (err) => err) //perm-run01: 原 mkProcOrm(ds, woItems) 改 env.core.procOrm(mkCore 之真 procOrm, 同一組替身表)
                 assert.strict.notEqual(e, 'RESOLVED')
                 let msg = (typeof e === 'string') ? e : e.message
-                assert.strict.equal(msg, 'failed to save data: id[*]')
+                assert.strict.equal(msg, 'failed to save data: data[2]')
                 noLeakLong(String(e), w)
                 noLeakLong(e instanceof Error ? e.stack : '', w)
                 noLeakLong(logs2, w)
@@ -1852,7 +1852,7 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
         //perm-run01: 原 K(t)＝tabWriteKey(t)(kmx 之鍵)與 traceKmx(假 kmx 記 `acq <鍵>`／`rel <鍵>`)——套內鎖鍵已移除, 鎖管理器改為 w-serv-orm 實例之 withTabLocks(tableNames, fn)(每表一鍵, 以表名取鎖):
         //  freshCore: 全新之真鎖(四表空替身); traceLockTabs(real): 記錄 `acq <表名>`／`rel <表名>` 之假 lockTabs(tableNames, fn)——real 給了則記錄後呼叫真的(互斥照常), 不給則直接執行 fn
         //  (供階層外表名之案例: 真鎖只認本實例之資料表, 拼錯表名即拋錯)
-        let freshCore = () => mkCore(ds, Object.fromEntries(TABLE_KEYS.map((k) => [k, mkTable([])])))
+        let freshCore = (opt) => mkCore(ds, Object.fromEntries(TABLE_KEYS.map((k) => [k, mkTable([])])), opt)
         let traceLockTabs = (real = null) => {
             let log = []
             let lockTabs = async (tableNames, fn) => {
@@ -2064,7 +2064,7 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
 
             //perm-run01: 原直接以 kmx('A')／kmx('B') 相反次序巢狀取鎖; 改對真鎖管理器(w-serv-orm withTabLocks, 以表名 users／grups)直接相反次序巢狀取鎖, 同樣必死結(證明逾時偵測與死結成形條件有效)
             it('RW-512 對照(證明死結偵測有效): 兩任務以相反次序巢狀直接對真鎖管理器取鎖(不經 keyCheck.withTabLocks)→ 死結, 逾時被偵測', async function() {
-                let lockTabs = freshCore().withTabLocks
+                let lockTabs = freshCore({ lockWaitMs: 1000 }).withTabLocks //死結之兩個等候者於 1 秒後放棄; 用預設之 10 分鐘者, 其計時器使本行程於測試結束後仍不退出
                 let gA = 0
                 let barrier = () => flush(5)
                 let t1 = lockTabs(['users'], async () => {

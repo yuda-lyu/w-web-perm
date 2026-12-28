@@ -1,7 +1,7 @@
 //資料通道之表操作授權與 ORM 呼叫包裝(規則帳本 R-WSD-01、R-ORM-02; spec/設計要點與取捨.md ADR-026、ADR-015 Update)
 //
 //受測: server/dataChannel.mjs 之 createAuthorizeExec(w-serv-webdata 之 opt.authorizeExec)、wrapOperOrm(opt.operOrm).
-//政策: 資料通道只開 select——methodsExec:['select'] 為第一道(其他方法直呼回 invalid func[…], 由 api-verifyConn-auth DC-* 端到端驗證),
+//政策: 資料通道只開 select——methodsExec:['select'] 為第一道(其他方法直呼回 can not find function, 由 api-verifyConn-auth DC-* 端到端驗證),
 //      authorizeExec 只對已取得 userId 之 select 放行為第二道(本檔驗證; 經 HTTP 不可達之分支: userId 取不到時 getUserIdByToken 已先拒、非 select 不在函數清單).
 //跑法: npx mocha test/unit-dataChannel.test.mjs --timeout 30000
 import assert from 'assert'

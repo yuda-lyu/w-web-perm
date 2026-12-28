@@ -786,6 +786,34 @@ describe('unit-procCore-external (外部列保護與過期快照基準之伺服�
             assert.strict.equal(env.woItems.users.get('rid-u2').isAdmin, 'n')
         })
 
+        //EXT-G12(R-OPT-01): 是否為只採納指定欄位之模式, 以「陣列且至少一個元素」判斷, 不以元素是否有值判斷; 後者會使 [''] 等退回整表寫入(改名與刪列皆生效)
+        for (let ks of [[''], [null], [{}], [undefined]]) {
+            it(`EXT-G12 pickKeysOnly 為 ${JSON.stringify(ks)}: 不退回整表寫入(列之其他欄位變更不採納、缺列不刪除、零寫入)`, async function() {
+                let env = createEnv()
+                let rows = edit(drop(await rowsOf(env.woItems, 'users'), 'rid-u4'), 'rid-u1', { name: 'pii-changed' })
+                assert.strict.deepEqual(await run(env.pc, 'users', rows, { pickKeysOnly: ks }), OKR)
+                assert.strict.equal(writes(env.woItems.users), 0)
+                assert.strict.equal(env.woItems.users.has('rid-u4'), true, '缺列不刪除')
+            })
+        }
+
+        //EXT-G13(R-OPT-01): 該模式之三個判斷處須一致——①不收集新增標記(不採納新增列, 故已存在之列帶標記不是衝突) ②送入列於合併後才檢查必填(送入列可只帶 id 與指定欄) ③只採納指定欄
+        it('EXT-G13 pickKeysOnly: 送入列只帶 id 與指定欄, 且已存在之列帶新增標記 → 成功, 只有該欄改變', async function() {
+            let env = createEnv()
+            let u4 = cloneDeep(env.woItems.users.get('rid-u4'))
+            let cgrups = J({ 'pii-G1': OR })
+            assert.strict.notEqual(u4.cgrups, cgrups)
+            assert.strict.deepEqual(await run(env.pc, 'users', [{ id: 'rid-u4', cgrups, _isNew: true }], { pickKeysOnly: ['cgrups'] }), OKR)
+            let r = env.woItems.users.get('rid-u4')
+            assert.strict.equal(r.cgrups, cgrups)
+            for (let key of ['name', 'email', 'from', 'isAdmin', 'isActive']) {
+                assert.strict.equal(r[key], u4[key], key)
+            }
+            assert.strict.equal(env.woItems.users.size(), 4)
+            //對照: 同一送入列於整表模式因缺必填欄被拒, 證明上方成功不是因檢查未執行
+            await expectReject(createEnv(), 'users', [{ id: 'rid-u4', cgrups }], {}, 'saveRowFieldInvalid', 'G13 對照')
+        })
+
         //EXT-G11(perm-run01 新增; 取代原 SITE-EX-011 對 `{ baseline: optClient.baseline }` 之字面釘住): 用戶端 opt 只採納 baseline 與 returnRows(=== true), 其餘鍵一律不採納(pickClientOpt 為 kpFunExt 與 procCore 共用之單點)
         it('EXT-G11 pickClientOpt: 只採 baseline(非 null／undefined)與 returnRows(僅 true); pickKeysOnly／mustExist／lockExternalRows／cascadeRename／mappingBy 等鍵與非 true 之 returnRows 一律不採納', function() {
             let bl = [['a', 'h1:0123456789abcd']]
@@ -1673,7 +1701,7 @@ describe('unit-procCore-external (外部列保護與過期快照基準之伺服�
                 //perm-run01(R-ADMIN-ONLY-01): 角色判準改由單一擁有者 adminCheck.isAdminRow 承擔(isActive＝y 且 isAdmin＝y; unit-adminOnlySite AOS-001 驗其真值表), requireAdmin 經它判定並 reject userNotAdmin
                 //perm-run01 本輪(R-APP-TOKEN-01): requireAdmin 改為「在表者(不論 isActive)以該列 isAdminRow 為準, 不在表者須為 getUserIdByToken 登錄之系統服務用途 id」, 結果存 ok(結構改變, 判準仍經 isAdminRow、拒絕鍵仍 userNotAdmin; 行為面見 api-callerMatrix MX-D 與 unit-appToken AT-S5)
                 assert.strict.ok(/\(u !== null\) \? isAdminRow\(u\) : isSystemAppIdRecent\(userId\)/.test(mDef[1]) && /if \(!ok\) \{/.test(mDef[1]) && /Promise\.reject\('userNotAdmin'\)/.test(mDef[1]), 'requireAdmin 須以 isAdminRow 判定(不在表者以系統服務用途登錄)並 reject userNotAdmin')
-                assert.strict.ok(/catch \(err\) \{\s*ok = false\s*\}/.test(mDef[1]), '讀取失敗須視同不符(fail-closed)')
+                assert.strict.ok(/catch \(err\) \{\s*ok = false\s*srLog\.warn\(\{ event: 'requireAdmin-read-fail', err: getDiagBriefErr\(err, LOG_ERR_OPT\), funcName, userId \}\)\s*\}/.test(mDef[1]), '讀取失敗須視同不符(fail-closed)並記下原因(只寫摘要)')
             })
 
         })

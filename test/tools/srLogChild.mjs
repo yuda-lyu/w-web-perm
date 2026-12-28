@@ -59,5 +59,5 @@ let getUserByToken = async (token) => {
 }
 let verifyOk = async () => true
 
-WWebPerm(WOrmFault, url, 'wperm', getUserByToken, verifyOk, verifyOk, { serverPort: port, logFd })
+WWebPerm(WOrmFault, url, 'wperm', getUserByToken, verifyOk, verifyOk, { serverPort: port, logFd, modeEditTargets: 'y' })
 console.log('READY')

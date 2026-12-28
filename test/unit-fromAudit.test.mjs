@@ -962,6 +962,7 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
                 assert.deepStrictEqual(back[t], JSON.parse(JSON.stringify(fx[t])), `備份檔 ${t}`)
             }
             assert.strictEqual(back.meta.tool, 'fixFromType')
+            assert.ok(logs.includes(`已備份: 資料庫(backup-時間-識別碼.json, 於工作目錄)、四表全部列 ${path.resolve(fp)}`), '兩份備份之位置須告知')
             let txt = logs.join('\n')
             assert.ok(txt.includes('已修正') && !txt.includes('secret-'))
         })
@@ -1286,6 +1287,7 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
             assert.strictEqual(wo.grups.cnt.del, 0, '引用端未寫完不得刪被清除列')
             assert.ok(wo.grups.has('g2'))
             assert.ok(logs.join('\n').includes('備份') && logs.join('\n').includes('重跑'))
+            assert.ok(logs.includes(`請依備份檔還原(資料庫備份 backup-時間-識別碼.json 於工作目錄; 四表全部列 ${res.backupPath}); 本工具冪等, 修正原因後可原樣重跑同一指令`) && res.backupPath !== '', '失敗時須告知兩份備份之位置')
             //刪除失敗(all 模式於 pemis 步)
             let wo2 = mkWo(stdFx(), { pemis: { delIds: ['p2'] } })
             let res2 = await runPurgeFrom({ woItems: wo2, table: 'all', from: 'X', apply: true, log, backupPath: mkDir('t74b'), backupDb: async () => {} })
@@ -1734,7 +1736,7 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
             assert.deepStrictEqual(filesOf(dir, /backup/), [], '不得產備份檔')
         })
 
-        it('FA-101 g_fixFromType.mjs --db --apply: 先備份(backup-時間.json 與四表備份)再寫入、寫後無非字串 from、只改 from、離開碼 0; 再跑無須修正(不產新備份)', async function() {
+        it('FA-101 g_fixFromType.mjs --db --apply: 先備份(backup-時間-識別碼.json 與四表備份)再寫入、寫後無非字串 from、只改 from、離開碼 0; 再跑無須修正(不產新備份)', async function() {
             let fx = fixFx()
             let { dir, url } = await seed('fx2', fx)
             let rows0 = await readDb(url)
@@ -1742,7 +1744,7 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
             let ok = runFix(dir, ['--db', url, '--apply', '--backup', fpRows])
             assert.strictEqual(ok.status, 0, out(ok))
             assert.ok(ok.stdout.includes('已修正'))
-            let dbBk = filesOf(dir, /^backup-\d+\.json$/)
+            let dbBk = filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/)
             assert.strictEqual(dbBk.length, 1, 'getDb.backup 之備份檔')
             let bkDb = JSON.parse(fs.readFileSync(path.join(dir, dbBk[0]), 'utf8'))
             assert.strictEqual(JSON.stringify(byId(bkDb.find((x) => x.name === 'grups').data)), JSON.stringify(byId(rows0.grups)), '資料庫備份為寫入前內容')
@@ -1758,7 +1760,7 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
             assert.strictEqual(again.status, 0, out(again))
             assert.ok(again.stdout.includes('無須修正'))
             assert.strictEqual(fs.existsSync(path.join(dir, 'rows2.json')), false)
-            assert.strictEqual(filesOf(dir, /^backup-\d+\.json$/).length, 1)
+            assert.strictEqual(filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/).length, 1)
         })
 
         it('FA-102 g_fixFromType.mjs: 四表備份失敗 → 離開碼 1、零寫入(資料庫備份已先產生); 資料庫不存在 → 離開碼 1 且不憑空建庫; 參數錯誤 → 離開碼 2', async function() {
@@ -1768,7 +1770,7 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
             assert.strictEqual(bad.status, 1, out(bad))
             assert.ok(bad.stdout.includes('階段 backupRows'))
             assert.strictEqual(norm(await readDb(url)), norm(rows0), '零寫入')
-            assert.strictEqual(filesOf(dir, /^backup-\d+\.json$/).length, 1, '資料庫備份先於(未發生之)寫入而產生')
+            assert.strictEqual(filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/).length, 1, '資料庫備份先於(未發生之)寫入而產生')
             let nodb = path.join(dir, 'no-such-db')
             let r2 = runFix(dir, ['--db', nodb, '--apply'])
             assert.strictEqual(r2.status, 1)
@@ -1793,7 +1795,7 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
             assert.strictEqual(r2.status, 0, out(r2))
             assert.ok(r2.stdout.includes('已修正'))
             assert.ok(!(await readDb(url)).users.some((u) => u.from !== undefined && typeof u.from !== 'string'))
-            assert.strictEqual(filesOf(dir, /^backup-\d+\.json$/).length, 1)
+            assert.strictEqual(filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/).length, 1)
             assert.strictEqual(filesOf(dir, /^fixFromType-backup-\d+\.json$/).length, 1, '預設四表備份檔名於工作目錄')
         })
 
@@ -1835,7 +1837,7 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
             let ok = runPurge(dir, ['--db', url, '--table', 'grups', '--from', 'X', '--apply', '--backup', fpRows])
             assert.strictEqual(ok.status, 0, out(ok))
             assert.ok(ok.stdout.includes('已清除: 刪除 1 列、改寫引用端 3 列'))
-            let dbBk = filesOf(dir, /^backup-\d+\.json$/)
+            let dbBk = filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/)
             assert.strictEqual(dbBk.length, 1)
             let bkDb = JSON.parse(fs.readFileSync(path.join(dir, dbBk[0]), 'utf8'))
             assert.strictEqual(JSON.stringify(byId(bkDb.find((x) => x.name === 'users').data)), JSON.stringify(byId(rows0.users)), '資料庫備份為寫入前內容')
@@ -1855,7 +1857,7 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
             assert.strictEqual(again.status, 0, out(again))
             assert.ok(again.stdout.includes('無須清除'))
             assert.strictEqual(fs.existsSync(path.join(dir, 'rows2.json')), false)
-            assert.strictEqual(filesOf(dir, /^backup-\d+\.json$/).length, 1)
+            assert.strictEqual(filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/).length, 1)
         })
 
         it('FA-113 g_purgeFrom.mjs --table all --apply: 四表依引用鏈序清除、同一備份; 終態逐字等於手算; 寫後授權(真 getUserRules)等於參考模型', async function() {
@@ -1864,7 +1866,7 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
             let rows0 = await readDb(url)
             let r = runPurge(dir, ['--db', url, '--table', 'all', '--from', 'X', '--apply'])
             assert.strictEqual(r.status, 0, out(r))
-            assert.strictEqual(filesOf(dir, /^backup-\d+\.json$/).length, 1)
+            assert.strictEqual(filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/).length, 1)
             assert.strictEqual(filesOf(dir, /^purgeFrom-backup-\d+\.json$/).length, 1, '同一備份')
             let rows1 = await readDb(url)
             assert.strictEqual(norm(rows1), norm(stdAfterAllX()))
@@ -1936,7 +1938,7 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
                 console.log(`(FA-116 略過硬連結別名: ${err.code})`)
             }
             for (let bp of aliases) {
-                for (let f of filesOf(dir, /^backup-\d+\.json$/)) {
+                for (let f of filesOf(dir, /^backup-\d{17}-[0-9a-zA-Z]+\.json$/)) {
                     fs.rmSync(path.join(dir, f))
                 }
                 let r = runPurge(dir, ['--db', url, '--table', 'all', '--from', 'X', '--apply', '--backup', bp])

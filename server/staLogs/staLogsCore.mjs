@@ -6,6 +6,7 @@ import get from 'lodash-es/get.js'
 import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
 import filterVpfsByWindow from './filterVpfsByWindow.mjs'
 
@@ -288,7 +289,7 @@ async function scanFiles(files, tStartMs, fmt) {
             rs.push({ name: f.name, ok: true, agg })
         }
         catch (err) {
-            rs.push({ name: f.name, ok: false, err: String(get(err, 'message', err)) })
+            rs.push({ name: f.name, ok: false, err: getErrorMessage(err) })
         }
     }
     return rs
@@ -578,7 +579,7 @@ async function scanTableFiles(files, nowMs) {
             })
         }
         catch (err) {
-            errors.push({ name: f.name, err: String(get(err, 'message', err)) })
+            errors.push({ name: f.name, err: getErrorMessage(err) })
         }
     }
     return { kp, errors }

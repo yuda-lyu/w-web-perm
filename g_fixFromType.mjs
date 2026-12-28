@@ -13,7 +13,7 @@ import { checkDbNotInUse, runFixFromType } from './server/tools/fromTools.mjs'
 //
 //用法(自專案根):
 //  node g_fixFromType.mjs                        只列不改(預設): 連專案資料庫(./db)列出各表非字串 from 之列數、型別分佈與前 10 個 id
-//  node g_fixFromType.mjs --apply                寫入: 後端須先停止(偵測到資料庫被占用即拒絕); 先備份資料庫(backup-時間.json, 於工作目錄)與四表全部列(./fixFromType-backup-時間.json), 任一備份失敗即中止、不寫入; 寫完回讀驗證(預期結果逐位元相同、已無非字串 from)
+//  node g_fixFromType.mjs --apply                寫入: 後端須先停止(偵測到資料庫被占用即拒絕); 先備份資料庫(backup-時間-識別碼.json, 於工作目錄)與四表全部列(./fixFromType-backup-時間.json), 任一備份失敗即中止、不寫入; 寫完回讀驗證(預期結果逐位元相同、已無非字串 from)
 //  node g_fixFromType.mjs --apply --backup <檔>  指定四表備份檔路徑(不覆寫既有檔)
 //  node g_fixFromType.mjs --db <資料夾>          覆寫資料庫位置(同 g_getSettings 之 dbUrl; 資料庫名稱仍為 dbName), 供測試用臨時資料庫; 資料夾不存在即中止(不憑空建立空庫)
 //

@@ -198,7 +198,7 @@ describe('unit-ormDiag-orm (真 WServOrm 1.1.22＋替身資料表: ORM 失敗之
             label: 'users.save fail',
             safe: { n: 1, ks: [0] },
         })
-        A.ok(String(err).includes(SECRET_ID), '呼叫端收到之 reject 訊息仍列主鍵(w-serv-orm 契約, 本套件不改; 對外由 procCore／routeResult 轉語系鍵)')
+        A.equal(err instanceof Error ? err.message : err, 'failed to save data: data[0]', '呼叫端收到之 reject 訊息只列資料位置, 不列主鍵(w-serv-orm 契約; 對外由 procCore／routeResult 轉語系鍵)')
     })
 
     //寫入失敗(整批性, ORM 引擎錯誤): 摘要為錯誤類別與機器代碼, 不含訊息文字; 外來值(引擎錯誤, 訊息夾帶主鍵、email 與連線憑證)不轉出, reject 為固定詞彙原樣
@@ -462,9 +462,9 @@ describe('unit-ormDiag-sites (WServOrm 站點之靜態不變式)', function() {
     })
 
     //設計 §6.1: wsemi 於 Node < 20.16 取不到 util.types, Proxy 不可偵測 → engines 提高; 相依 wsemi ≥ 1.9.33(genDiagFunLog 之 opt.safeKeys、getDiagSecrets 之 conns)、w-serv-orm ≥ 1.1.23(公開 SAFE_KEYS、已刪 getUrlSecrets)
-    it('SITE-DIAG-005 package.json: engines.node >=20.16、wsemi ^1.9.33 以上、w-serv-orm ^1.1.23 以上', function() {
+    it('SITE-DIAG-005 package.json: engines.node >=24、wsemi ^1.9.33 以上、w-serv-orm ^1.1.23 以上', function() {
         let pkg = JSON.parse(fs.readFileSync(path.join(projRoot, 'package.json'), 'utf8'))
-        A.equal(pkg.engines.node, '>=20.16')
+        A.equal(pkg.engines.node, '>=24') //2026-12-28: 隨 wsemi 等自有套件之要求提高
         let ver = (s) => s.replace(/^[\^~>=\s]+/, '').split('.').map(Number)
         let ge = (a, b) => {
             for (let i = 0; i < 3; i++) {

@@ -157,6 +157,145 @@ describe('unit-wrapInjected', function() {
         assert.strict.equal(await wrapInjected(() => thenable, { failValue: null })(), null)
     })
 
+    //onlyTrue(verify* 用, R-CHECK-01; D1「只有恰為 true 才放行」): true 放行、false 為一般之否決(不警告), 其餘任何值(含非布林之真值)一律否決並警告一筆, 只記型別不記值
+    let NOT_BOOLEANS = [
+        ['1', 1, 'number'],
+        ['0', 0, 'number'],
+        ['NaN', NaN, 'number'],
+        ['字串 true', 'true', 'string'],
+        ['字串 y', 'y', 'string'],
+        ['空字串', '', 'string'],
+        ['空物件', {}, 'object'],
+        ['含秘密之物件', { ok: true, token: SECRET }, 'object'],
+        ['空陣列', [], 'array'],
+        ['陣列 [true]', [true], 'array'],
+        ['布林包裝物件', Object(true), 'object'],
+        ['函數', () => true, 'function'],
+        ['symbol', Symbol('y'), 'symbol'],
+        ['bigint', BigInt(1), 'bigint'],
+        ['null', null, 'null'],
+        ['undefined', undefined, 'undefined'],
+    ]
+    for (let [label, v, type] of NOT_BOOLEANS) {
+        it(`WRAP-010-onlyTrue-rejects-non-boolean: 回傳 ${label}(同步與 Promise) → false, 警告恰一筆 { reason: 'notBoolean', upstreamType: '${type}' }`, async function() {
+            for (let fn of [() => v, async () => v]) {
+                let c = collect()
+                let r = await wrapInjected(fn, { failValue: false, onlyTrue: true, onFail: c.onFail })({ id: 'u' }, 'main')
+                assert.strict.equal(r, false)
+                assert.strict.deepEqual(c.calls, [{ reason: 'notBoolean', upstreamType: type }])
+            }
+        })
+    }
+
+    it('WRAP-011-onlyTrue-boolean: true 放行、false 為一般之否決, 皆不警告; 拋錯者之紀錄形狀與未給 onlyTrue 時相同', async function() {
+        for (let v of [true, false]) {
+            for (let fn of [() => v, async () => v]) {
+                let c = collect()
+                assert.strict.equal(await wrapInjected(fn, { failValue: false, onlyTrue: true, onFail: c.onFail })(), v)
+                assert.strict.deepEqual(c.calls, [])
+            }
+        }
+        let c = collect()
+        assert.strict.equal(await wrapInjected(() => Promise.reject(new TypeError(SECRET)), { failValue: false, onlyTrue: true, onFail: c.onFail })(), false)
+        assert.strict.deepEqual(c.calls, [{ upstreamType: 'object', upstreamName: 'TypeError' }])
+        //未給 onlyTrue 者(getUserByToken)原樣回傳, 不受影響
+        let c2 = collect()
+        assert.strict.equal(await wrapInjected(() => 1, { failValue: null, onFail: c2.onFail })(), 1)
+        assert.strict.deepEqual(c2.calls, [])
+    })
+
+    //timeoutMs(R-CHECK-01): 逾時視同失敗(回 failValue)並警告一筆 { reason: 'timeout' }; 以短時限驗證, 不等 10 秒
+    it('WRAP-012-timeout: 永不落定者於時限後回 failValue, 警告恰一筆 { reason: \'timeout\' }; 三種 failValue 用法皆同', async function() {
+        for (let [failValue, onlyTrue] of [[null, false], [false, true], [false, false]]) {
+            let c = collect()
+            let r = await wrapInjected(() => new Promise(() => {}), { failValue, onlyTrue, timeoutMs: 20, onFail: c.onFail })('tk')
+            assert.strict.equal(r, failValue)
+            assert.strict.deepEqual(c.calls, [{ reason: 'timeout' }])
+        }
+    })
+
+    it('WRAP-013-timeout-late-result: 逾時後才得到之結果捨棄(resolve true 不改變否決; reject 不成為未處理之拒絕, 亦不再警告)', async function() {
+        let unhandled = []
+        let onUnhandled = (e) => {
+            unhandled.push(e)
+        }
+        process.on('unhandledRejection', onUnhandled)
+        try {
+            for (let late of ['resolve', 'reject']) {
+                let c = collect()
+                let settle = null
+                let pm = new Promise((resolve, reject) => {
+                    settle = (late === 'resolve') ? () => resolve(true) : () => reject(new Error(SECRET))
+                })
+                let r = await wrapInjected(() => pm, { failValue: false, onlyTrue: true, timeoutMs: 20, onFail: c.onFail })()
+                assert.strict.equal(r, false)
+                settle()
+                await pm.catch(() => {}) //該結果已落定
+                await new Promise((resolve) => setImmediate(resolve)) //unhandledRejection 於微任務清空後發出
+                assert.strict.deepEqual(c.calls, [{ reason: 'timeout' }], late)
+            }
+            assert.strict.deepEqual(unhandled, [])
+        }
+        finally {
+            process.off('unhandledRejection', onUnhandled)
+        }
+    })
+
+    it('WRAP-014-timeout-only-own-layer: 注入函數自身以 code 為 TIMEOUT 之錯誤 reject → 記為上游失敗(型別與名稱), 不記為本層逾時', async function() {
+        let c = collect()
+        let r = await wrapInjected(() => Promise.reject(Object.assign(new Error('mine'), { code: 'TIMEOUT' })), { failValue: null, timeoutMs: 60000, onFail: c.onFail })()
+        assert.strict.equal(r, null)
+        assert.strict.deepEqual(c.calls, [{ upstreamType: 'object', upstreamName: 'Error' }])
+    })
+
+    it('WRAP-016-unreadable-error: 注入函數拋出之值讀不出 message 或 name(取值器拋錯、已撤銷之 Proxy)者, 仍回 failValue, upstreamType 記 unknown', async function() {
+        let e1 = new Error('x')
+        let e2 = new Error('x')
+        let get = () => {
+            throw new Error('getter')
+        }
+        Object.defineProperty(e1, 'message', { get })
+        Object.defineProperty(e2, 'name', { get })
+        let { proxy, revoke } = Proxy.revocable({}, {})
+        revoke()
+        for (let bad of [e1, e2, proxy]) {
+            let fnThrow = () => {
+                throw bad
+            }
+            for (let fn of [fnThrow, () => Promise.reject(bad)]) {
+                let fails = []
+                assert.strict.equal(await wrapInjected(fn, { failValue: false, onlyTrue: true, timeoutMs: 1000, onFail: (d) => fails.push(d) })(), false)
+                assert.strict.deepEqual(fails, [{ upstreamType: 'unknown', upstreamName: '' }])
+            }
+        }
+    })
+
+    it('WRAP-015-timeout-timer: 時限內落定者原樣回傳且不留計時器; 計時自呼叫起(每次呼叫各別計時); 未給 timeoutMs 者不起計時器', async function() {
+        let nTimer = () => process.getActiveResourcesInfo().filter((s) => s === 'Timeout').length
+        await new Promise((resolve) => setImmediate(resolve)) //mocha 於測試函數返回 Promise 之後才起自己之計時器, 先讓出一輪再取基準
+        let n0 = nTimer()
+        let release = null
+        let pend = () => new Promise((resolve) => {
+            release = () => resolve(true)
+        })
+        let f = wrapInjected(pend, { failValue: false, onlyTrue: true, timeoutMs: 60000 })
+        assert.strict.equal(nTimer(), n0, '只包裝不呼叫者不起計時器')
+        for (let i = 0; i < 2; i++) {
+            let pm = f()
+            await new Promise((resolve) => setImmediate(resolve))
+            assert.strict.equal(nTimer(), n0 + 1, '等待中恰一個計時器')
+            release()
+            assert.strict.equal(await pm, true)
+            assert.strict.equal(nTimer(), n0, '落定後計時器已清除')
+        }
+        let g = wrapInjected(pend, { failValue: false })
+        let pm = g()
+        await new Promise((resolve) => setImmediate(resolve))
+        assert.strict.equal(nTimer(), n0, '未給 timeoutMs 不計時')
+        release()
+        assert.strict.equal(await pm, true)
+    })
+
 })
 
 
@@ -216,6 +355,24 @@ describe('unit-wrapInjected-sites', function() {
             }
         }
         assert.strict.deepEqual(bad, [], `${bad.length} 處:\n${bad.join('\n')}`)
+    })
+
+    //R-CHECK-01: 三個注入函數皆帶時限, 兩個檢查函數另只收 true; 檢查結果以 `!== true` 判定(不得以真假值判定); 同一個時限交給 w-serv-hapi
+    it('WRAP-SITE-003-timeout-and-only-true: 三處包裝皆帶 timeoutMs: checkTimeoutMs, verify* 另帶 onlyTrue: true; 三處檢查結果以 b !== true 判定; checkTimeoutMs 交給 WServHapiServer', function() {
+        let ls = sourceLines(fp, 'code')
+        for (let nm of NAMES) {
+            let hit = ls.find((l) => new RegExp(`^\\s*${nm}\\s*=\\s*wrapInjected\\(\\s*${nm}\\b`).test(l.text))
+            assert.strict.ok(hit && /\btimeoutMs: checkTimeoutMs\b/.test(hit.text), `${nm} 之包裝須帶 timeoutMs: checkTimeoutMs`)
+            assert.strict.equal(/\bonlyTrue: true\b/.test(hit.text), nm !== 'getUserByToken', `${nm} 之 onlyTrue`)
+        }
+        let nCall = ls.filter((l) => /\blet b = verify(Client|App)User\(/.test(l.text)).length
+        let nCheck = ls.filter((l) => /^\s*if \(b !== true\) \{/.test(l.text)).length
+        assert.strict.equal(nCall, 3, '檢查函數之呼叫處')
+        assert.strict.equal(nCheck, nCall, '每處檢查結果皆以 b !== true 判定')
+        assert.strict.equal(ls.filter((l) => /^\s*if \(!b\) \{/.test(l.text)).length, 0, '不得以真假值判定檢查結果')
+        let code = ls.map((l) => l.text).join('\n')
+        let i0 = code.indexOf('let optWServHapiServer = {')
+        assert.strict.ok(i0 >= 0 && /^\s*checkTimeoutMs,[ \t]*$/m.test(code.slice(i0)), 'optWServHapiServer 須帶 checkTimeoutMs')
     })
 
 })

@@ -4,7 +4,7 @@ import map from 'lodash-es/map.js'
 import size from 'lodash-es/size.js'
 import sortBy from 'lodash-es/sortBy.js'
 import isestr from 'wsemi/src/isestr.mjs'
-import isearr from 'wsemi/src/isearr.mjs'
+import isarr1 from 'wsemi/src/isarr1.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import haskey from 'wsemi/src/haskey.mjs'
 import arrHas from 'wsemi/src/arrHas.mjs'
@@ -143,7 +143,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
         //rows 須為陣列且各列為非空物件, 否則拒絕(規則帳本 R-ORM-05、R-OBJ-ITER-01): rows 來自客戶端 JSON(kpFunExt 引數).
         //修正前 ①非陣列(如 { length: N })經 ltdtmapping 變成 [], 被 ltdtDiffByKey 視為「全部刪除」而整表清空並回成功, 且下方 each(rows) 對 { length: N } 迭代 N 次(2**32-1 約 80 秒阻塞事件迴圈);
         //②單元素陣列其元素為空值([null]、[{}]、[''] 、[[]])時, ltdtmapping 內 wsemi isearr 判為非陣列而回 [], 同樣整表清空並回成功(外審 sol/minimax 實測).
-        //空陣列 [] 仍合法(清空整表為正常操作); 外部同步 syncAndReplaceTabs 另以 isearr 拒絕空陣列(防誤清源, ADR-008), 兩者用途不同
+        //空陣列 [] 仍合法(清空整表為正常操作); 外部同步 syncAndReplaceTabs 另以 isarr1 拒絕空陣列(防誤清源, ADR-008), 兩者用途不同
         if (!Array.isArray(rows) || !rows.every(isRowObj)) {
             srLog.error({ event: 'updateTabItems-validate-error', keyTable, msg: 'saveRowFieldInvalid', reason: 'rowsInvalid', row: -1, field: '' })
             return Promise.reject('saveRowFieldInvalid')
@@ -188,7 +188,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
         //idsNew: 前端標為新增(transient 欄位 _isNew === true, 清單頁 addItem / copyItem 標記)之列 id, 供下方比對既有列 (ADR-025);
         //_isNew 不在 schema keys 內, 下方 ltdtmapping 取欄時即剝除不入庫. pickKeysOnly 模式不採納新增列(見 mergePickKeysOnly), 故不收集
         let idsNew = []
-        if (!isearr(pickKeysOnly)) {
+        if (!isarr1(pickKeysOnly)) {
             each(rows, (r) => {
                 if (get(r, '_isNew') === true) {
                     idsNew.push(get(r, 'id', ''))
@@ -285,7 +285,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
 
         //非 pickKeysOnly: 前處理在取鎖之前(純函式, 不讀庫)
         let rowsPre = null
-        if (!isearr(pickKeysOnly)) {
+        if (!isarr1(pickKeysOnly)) {
             rowsPre = await prepRows(rows)
         }
         else {
@@ -342,7 +342,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
             write: async (ltdtOld) => {
 
         //rows: 非 pickKeysOnly 為取鎖前已前處理者; pickKeysOnly 於鎖內以新鮮讀取之庫內列為基底合併(避免與並行寫入 race)再前處理
-        if (isearr(pickKeysOnly)) {
+        if (isarr1(pickKeysOnly)) {
             //有限數字 id 先轉為字串形式再與庫內對應(外審 sol R7): mergePickKeysOnly 只認非空字串 id, 數字 id(如 1)對不上庫內之 '1' 而該列指派被靜默略過卻回成功(R-ORM-04 之同一正規化, 此處原晚於合併)
             rows = map(rows, (r) => {
                 let id = get(r, 'id')

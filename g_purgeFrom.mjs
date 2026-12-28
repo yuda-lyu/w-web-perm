@@ -15,7 +15,7 @@ import { checkDbNotInUse, runAuditFrom, runPurgeFrom } from './server/tools/from
 //  node g_purgeFrom.mjs                                           只列(預設): 各表 (表, from 值型別/值) 之筆數(含 '' 與非字串者之摘要), 並標示非空 from 為外部列
 //  node g_purgeFrom.mjs --table <targets|pemis|grups|users|all> --from <來源名>
 //                                                                 只列出將被清除之列與將被連帶清理之引用端筆數(dry-run, 不寫); all 為四表依 targets → pemis → grups → users 之引用鏈序逐表處理
-//  node g_purgeFrom.mjs --table <表|all> --from <來源名> --apply  寫入(不可逆): 後端須先停止(偵測到資料庫被占用即拒絕); 先備份資料庫(backup-時間.json, 於工作目錄)與四表全部列(./purgeFrom-backup-時間.json), 任一備份失敗即中止、不寫入;
+//  node g_purgeFrom.mjs --table <表|all> --from <來源名> --apply  寫入(不可逆): 後端須先停止(偵測到資料庫被占用即拒絕); 先備份資料庫(backup-時間-識別碼.json, 於工作目錄)與四表全部列(./purgeFrom-backup-時間.json), 任一備份失敗即中止、不寫入;
 //                                                                 逐表先寫引用端改寫、後刪被清除列; 任一步失敗即中止並提示依備份回復; 寫完回驗(與預測狀態逐位元相同、指定表已無該來源之列、未製造新的懸空引用)
 //  --backup <檔>                                                  指定四表備份檔路徑(不覆寫既有檔)
 //  --db <資料夾>                                                  覆寫資料庫位置(同 g_getSettings 之 dbUrl; 資料庫名稱仍為 dbName), 供測試用臨時資料庫; 資料夾不存在即中止(不憑空建立空庫)

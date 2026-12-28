@@ -8,6 +8,7 @@ import fetchJson from './fetchJson.mjs'
 async function getPerm(url, tokenTar, opt = {}) {
     //url: http://localhost:11006/api/getPerm?token={token}
     let errTemp = null
+    let isErr = false //以旗標判斷是否失敗, 不以錯誤值判斷(錯誤值本身可為 null)
 
     //check
     if (!isestr(url)) {
@@ -32,11 +33,12 @@ async function getPerm(url, tokenTar, opt = {}) {
     //get, 內建 fetch(不依賴 axios); 網路錯誤或非 2xx → cannotGetUserByUrl, 回應非 JSON → cannotGetUserDataByUrl(對齊 axios 時期語意)
     let data = await fetchJson(url)
         .catch((err) => {
+            isErr = true
             errTemp = err
         })
 
     //check
-    if (errTemp !== null) {
+    if (isErr) {
         if (get(errTemp, 'kind') === 'parse') {
             return Promise.reject('cannotGetUserDataByUrl') //取得使用者資訊失敗
         }

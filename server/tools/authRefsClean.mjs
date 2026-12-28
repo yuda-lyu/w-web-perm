@@ -3,7 +3,7 @@
 //
 //apply 之順序(任一步失敗即中止, 其後之步驟不執行; 備份失敗時零寫入):
 //  1. 讀取四表並稽核(src/js/refAudit.mjs); 無須清理者不備份、不寫入
-//  2. (a) 備份整個資料庫(getDb.backup(woItems), 落點為模組載入時之工作目錄之 backup-時間.json, 同 g_backupDb.mjs; 可由 backupDb 注入)
+//  2. (a) 備份整個資料庫(getDb.backup(woItems), 落點為模組載入時之工作目錄之 backup-時間-識別碼.json, 同 g_backupDb.mjs; 可由 backupDb 注入)
 //  3. (b) 另匯出將被改寫之三張引用端表(users／grups／pemis)全部列(並附 targets 供稽核重現)為 json(backupPath; 不覆寫既有檔), 寫後讀回驗證
 //  4. 重新讀取引用端表, 逐筆確認 before 仍等於庫內現值(稽核後被他人改動者中止, 免以過期資料覆蓋)
 //  5. 寫入: woItems[表].save([{ id, [欄位]: 新字串 }], { autoInsert: false })——只改該欄位, 列已不存在時不得補出只有一欄之殘列; 逐筆結果 ok 非 1、n 為 0 或有 nInserted 者視為失敗並列出
@@ -150,7 +150,7 @@ async function runClean(p = {}) {
                 throw new Error(`backup file verification failed: ${t}`)
             }
         }
-        log(`已備份: 資料庫(backup-時間.json, 於工作目錄)、引用端表全部列 ${fp}`)
+        log(`已備份: 資料庫(backup-時間-識別碼.json, 於工作目錄)、引用端表全部列 ${fp}`)
     }
     catch (err) {
         return fail('backupRows', err)

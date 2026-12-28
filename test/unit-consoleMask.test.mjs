@@ -13,6 +13,8 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import maskDiagToken from 'wsemi/src/maskDiagToken.mjs'
 import maskDiagHttpUrl from 'wsemi/src/maskDiagHttpUrl.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import { LOG_ERR_OPT } from '../server/srLog.mjs'
 import { scanConsoleTokenArgs } from './tools/srcScan.mjs'
 
 
@@ -76,6 +78,15 @@ describe('unit-consoleMask', function() {
         assert.strict.equal(u('data:text/plain,SYNTH-DATA-SECRET'), 'data:')
         assert.strict.equal(u('javascript:alert(SYNTH)'), 'javascript:')
     })
+
+    //srLog 之錯誤摘要: 外層錯誤無代碼時, 依序看 original、parent、cause 所指錯誤之代碼(〈診斷輸出與遮罩〉D6); 皆不含訊息文字
+    for (let k of ['original', 'parent', 'cause']) {
+        it(`MASK-006 LOG_ERR_OPT: 原因放在 ${k} 之錯誤, 摘要列出其代碼而不含訊息`, function() {
+            let inner = Object.assign(new Error('SYNTH-INNER-SECRET'), { code: 'ECONNREFUSED' })
+            let err = Object.assign(new Error('SYNTH-OUTER-SECRET'), { [k]: inner })
+            assert.strict.equal(getDiagBriefErr(err, LOG_ERR_OPT), '(Error ECONNREFUSED)')
+        })
+    }
 
     //接線: console 與 srLog 之遮罩皆直接引用 wsemi 共用函數, 本套件已無自寫之遮罩函數與其轉手包裝(規格〈診斷輸出與遮罩〉; ADR-053)
     it('MASK-003-wired-to-wsemi-no-self-written-mask', function() {

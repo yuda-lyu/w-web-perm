@@ -191,6 +191,12 @@ describe('unit-e2e-lifecycle (e2e 檔 DB 收尾對稱, R-E2E-ISO-01)', function(
         'api-consoleNoValues.test.mjs': '請求本體(payload)驗證失敗之 console 站點須經 /syncAndReplaceTabs 觸發; 後端為子行程自有資料夾, 只送被拒絕之請求, 零寫入',
         'api-srlog-noleak.test.mjs': 'srLog 不洩漏(R-LOG-01)之 keyTable 站點(invalidKeyTable)須經 /syncAndReplaceTabs 觸發; 後端為子行程自有資料夾(test/_tmp 內之 LMDB), 只送 keyTable 驗證即被拒之請求, 零寫入',
     }
+    //ISOLATED_OWN_DB: 會建立外部列, 而後端由 test/tools/routeBackend.mjs 起於 test/_tmp 專屬資料夾(自有資料庫; 不 import api-setup)者; 收尾為 be.stop()(停止後端並刪除整個資料夾), 不影響共用後端
+    let ISOLATED_OWN_DB = {
+        'api-accessRoute.test.mjs': '同步端點之呼叫者驗證(R-SYNC-PREAUTH-01)須含通過者照常寫入之案; 後端與資料庫皆為本檔專屬, 收尾即刪',
+        'api-editModeSave.test.mjs': '畫面唯讀之限制(R-EDITMODE-01)不及於同步端點, 須含四表照常寫入之案; 後端與資料庫皆為本檔專屬, 收尾即刪',
+    }
+    let isOwnDbBackend = (code) => importsName(code, 'startRouteBackend') && /\bawait be\.stop\(\)/.test(code) && !/from\s*['"]\.\/tools\/api-setup\.mjs['"]/.test(code)
     let isIsolatedBackend = (code) => /spawn\(process\.execPath/.test(code) && !/from\s*['"]\.\/tools\/api-setup\.mjs['"]/.test(code)
 
     it('LC-004 站點不變式: api-／e2e- 測試檔不自寫 delAll({ from … }) 收尾; 凡經同步端點建立外部列夾具者, 必有 cleanExternalFixtures／restoreTables／purgeExternalRows／createIsolation 之收尾; 呼叫收尾輔助者必已 import', function() {
@@ -209,6 +215,12 @@ describe('unit-e2e-lifecycle (e2e 檔 DB 收尾對稱, R-E2E-ISO-01)', function(
             if (RE_MAKES_EXT.test(code) && Object.prototype.hasOwnProperty.call(ISOLATED_NO_WRITE, fn)) {
                 if (!isIsolatedBackend(code)) {
                     bad.push(`${fn}: 列於 ISOLATED_NO_WRITE(自起子行程後端、不 import api-setup)但不符條件, 不得豁免`)
+                }
+                continue
+            }
+            if (RE_MAKES_EXT.test(code) && Object.prototype.hasOwnProperty.call(ISOLATED_OWN_DB, fn)) {
+                if (!isOwnDbBackend(code)) {
+                    bad.push(`${fn}: 列於 ISOLATED_OWN_DB(以 startRouteBackend 起專屬後端、以 be.stop() 收尾、不 import api-setup)但不符條件, 不得豁免`)
                 }
                 continue
             }

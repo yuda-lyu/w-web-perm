@@ -9,6 +9,7 @@
 //  AT-S2   P-1: getAndVerifyAppUser 在 perm 表者以 perm 列(isAdminRow)為準、不在表者以 isExtAdminUser 為準(perm-run02①: 不再用 isSystemAppUser); 先 verifyAppUser(userNoPermission)後等級(userNotAdmin); 部署方只收淺層副本, 回傳為交給部署方之前取得者;
 //  AT-S3   P-3: verifyConn 以 reBearerAuth 取 token(不得以固定長度截斷);
 //  AT-S4   P-5: /syncAndReplaceTabs 先 getAndVerifyAppUser 後讀 keyTable;
+//  AT-S4b  /syncAndReplaceTabs 之呼叫者驗證(verifySyncCaller): 無 token、反查結果非使用者物件、無執行身分者皆拒 tokenNoPermission 並各記一筆 srLog, console 只有形狀與遮罩後之權杖; 通過者回傳執行身分;
 //  AT-S5   requireAdmin: 在 perm 表者(不論 isActive)以該列為準; 不在表者須為 getUserIdByToken 登錄之系統服務用途 id; getUserIdByToken 只對 verifySystemApp 產生之物件登錄;
 //  AT-S6   R-ROUTE-MSG-01: 四條 hapi 路由皆經 routeResult, 不得再有 `r.msg = r.msg.message`;
 //  AT-S7   srv.mjs(範例部署): 轉傳 isApp, verifyClientUser／verifyAppUser 不以 isAdmin 判斷(P-7);
@@ -19,6 +20,11 @@ import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import get from 'lodash-es/get.js'
+import isestr from 'wsemi/src/isestr.mjs'
+import iseobj from 'wsemi/src/iseobj.mjs'
+import getDiagShape from 'wsemi/src/getDiagShape.mjs'
+import maskDiagToken from 'wsemi/src/maskDiagToken.mjs'
 import { isSystemAppUser, isExtAdminUser } from '../server/adminCheck.mjs'
 import { countLoginRows } from '../server/keyCheck.mjs'
 import { stripLineComment, sourceLines } from './tools/srcScan.mjs'
@@ -250,16 +256,77 @@ describe('unit-appToken (應用系統 token 之判準與站點不變式, perm-ru
         })
 
         it('AT-S4 P-5: /syncAndReplaceTabs 先驗身分後讀 keyTable', function() {
+            //verifySyncCaller: 呼叫者驗證之單一定義(R-SYNC-PREAUTH-01), 其內不讀 keyTable; 於收取本體之前(checkSyncCaller)與處理函數內各呼叫一次
+            let def = takeBody(code, /let verifySyncCaller = async \(req\) => \{/)
+            A.equal(count(def, /getAndVerifyAppUser\(token, 'syncAndReplaceTabs'\)/g), 1)
+            A.equal(count(code, /getAndVerifyAppUser\(token, 'syncAndReplaceTabs'\)/g), 1, '只有 verifySyncCaller 一處')
+            A.equal(count(def, /keyTable/g), 0, 'verifySyncCaller 不讀 keyTable')
+            A.equal(count(takeBody(code, /let checkSyncCaller = async \(req, h\) => \{/), /pm2resolve\(verifySyncCaller\)\(req\)/g), 1)
             let i0 = code.indexOf("path: '/syncAndReplaceTabs'")
             A.ok(i0 > 0)
             let seg = code.slice(i0)
-            let iAuth = seg.indexOf("getAndVerifyAppUser(token, 'syncAndReplaceTabs')")
+            let iAuth = seg.indexOf('await verifySyncCaller(req)')
             let iKey = seg.indexOf("get(req, 'query.keyTable'")
             let iAllow = seg.indexOf('allowedTables')
             let iParse = seg.indexOf('parsePayload(req)')
             A.ok(iAuth > 0 && iKey > iAuth && iAllow > iKey && iParse > iAllow, '次序: 身分 → keyTable → 白名單 → payload')
             //身分之前不得讀 keyTable
             A.equal(count(seg.slice(0, iAuth), /keyTable/g), 0, '身分驗證之前不得出現 keyTable')
+        })
+
+        //verifySyncCaller 以原始碼之原文執行(相依以替身給入): 後兩種拒絕於真後端須由部署方函數回傳異常物件才走得到, 故於此逐一驗
+        it('AT-S4b verifySyncCaller: 無 token、非使用者物件、無執行身分者拒 tokenNoPermission 並記一筆 srLog, console 只有形狀與遮罩後之權杖; 通過者回傳執行身分', async function() {
+            let def = takeBody(code, /let verifySyncCaller = async \(req\) => \{/)
+            let build = new Function('get', 'isestr', 'iseobj', 'getDiagShape', 'maskDiagToken', 'console', 'srLog', 'getAndVerifyAppUser', `${def}\n}\nreturn verifySyncCaller`) //eslint-disable-line no-new-func
+            let run = async (query, user) => {
+                let outs = []
+                let logs = []
+                let calls = []
+                let f = build(get, isestr, iseobj, getDiagShape, maskDiagToken, { log: (...a) => outs.push(a) }, { error: (o) => logs.push(o) }, async (...a) => {
+                    calls.push(a)
+                    return user
+                })
+                let r = await f({ query }).then((v) => ({ ok: v }), (err) => ({ err }))
+                return { r, outs, logs, calls }
+            }
+            let LOGS = [{ event: 'api/syncAndReplaceTabs-error', msg: 'tokenNoPermission' }]
+            let TK = 'SYNTH-TOKEN-0123456789'
+            let tkMask = maskDiagToken(TK)
+            A.ok(tkMask !== '' && !tkMask.includes(TK), '前提: 權杖經遮罩')
+            //無 token: 未給、空字串、同名參數給兩次(陣列); 不呼叫部署方函數
+            for (let query of [{ keyTable: 'grups' }, { token: '', keyTable: 'grups' }, { token: [TK, TK], keyTable: 'grups' }]) {
+                let o = await run(query, { id: 'u1' })
+                A.deepEqual(o, {
+                    r: { err: 'tokenNoPermission' },
+                    outs: [
+                        ['req.query', getDiagShape(query)],
+                        ['token', maskDiagToken(get(query, 'token', ''))],
+                        ['[API]syncAndReplaceTabs/check token: invalid token'],
+                    ],
+                    logs: LOGS,
+                    calls: [],
+                })
+            }
+            //反查結果非使用者物件
+            for (let user of [undefined, null, {}, 'u1']) {
+                A.deepEqual(await run({ token: TK }, user), {
+                    r: { err: 'tokenNoPermission' },
+                    outs: [['token', tkMask], ['[API]syncAndReplaceTabs/check user: invalid user']],
+                    logs: LOGS,
+                    calls: [[TK, 'syncAndReplaceTabs']],
+                })
+            }
+            //無執行身分(id 未給、空字串、非字串)
+            for (let user of [{ name: 'u1' }, { id: '', name: 'u1' }, { id: 5 }]) {
+                A.deepEqual(await run({ token: TK }, user), {
+                    r: { err: 'tokenNoPermission' },
+                    outs: [['token', tkMask], ['user', getDiagShape(user)], ['[API]syncAndReplaceTabs/check userId: invalid userId']],
+                    logs: LOGS,
+                    calls: [[TK, 'syncAndReplaceTabs']],
+                })
+            }
+            //通過者
+            A.deepEqual(await run({ token: TK }, { id: 'u1' }), { r: { ok: 'u1' }, outs: [], logs: [], calls: [[TK, 'syncAndReplaceTabs']] })
         })
 
         it('AT-S5 requireAdmin: 在表者(不論 isActive)以列為準, 不在表者須為已登錄之系統服務用途 id; 只對 verifySystemApp 產生之物件登錄', function() {
@@ -282,6 +349,7 @@ describe('unit-appToken (應用系統 token 之判準與站點不變式, perm-ru
                 A.ok(code.includes(`r = routeResult(r, '${ev}')`), `路由須經 routeResult(r, '${ev}')`)
             }
             A.equal(count(code, /\br = routeResult\(/g), 4)
+            A.equal(count(code, /\brouteResult\(r, /g), 5, '另一處為收取本體之前之拒絕(checkSyncCaller), 回覆之鍵同處理函數')
             A.ok(!/r\.msg = r\.msg\.message/.test(code), '不得 r.msg = r.msg.message')
             A.ok(code.includes('createRouteResult({ srLog })'))
         })
