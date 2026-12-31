@@ -48,7 +48,7 @@ export function autoDecl(pc, woItems) {
         }
         return (typeof w.select === 'function') ? await w.select() : []
     }
-    let wrap = (kt, fn) => async (userId, rows, opt) => {
+    let wrap = (kt, fn) => async (userId, rows, opt, ...rest) => { //rest: 伺服端設定(updateGrups 之第 4 引數)原樣傳入
         let o = (opt !== null && typeof opt === 'object') ? { ...opt } : {}
         let skip = o.__noDecl === true
         delete o.__noDecl
@@ -61,7 +61,7 @@ export function autoDecl(pc, woItems) {
                 o.refs = decl
             }
         }
-        return await pc[fn](userId, rows, o)
+        return await pc[fn](userId, rows, o, ...rest)
     }
     return {
         ...pc,

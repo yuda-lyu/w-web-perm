@@ -182,8 +182,6 @@
                         :backgroundColor="'rgba(255,0,50,0.7)'"
                         :backgroundColorHover="'rgba(255,0,50,0.8)'"
                         :backgroundColorFocus="'rgba(255,0,50,0.8)'"
-                        :textColor="'#eee'"
-                        :textColorHover="'#fff'"
                         :iconColor="'#eee'"
                         :iconColorHover="'#fff'"
                         :iconColorFocus="'#fff'"
@@ -301,14 +299,14 @@ import sortBy from 'lodash-es/sortBy.js'
 import cloneDeep from 'lodash-es/cloneDeep.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
-import isnum from 'wsemi/src/isnum.mjs'
 import isEmail from 'wsemi/src/isEmail.mjs'
-import cdbl from 'wsemi/src/cdbl.mjs'
 import arrPull from 'wsemi/src/arrPull.mjs'
 import eachOwn from '../js/eachOwn.mjs'
 import cvKpToObj from '../js/cvKpToObj.mjs'
 import { getRefWarns, getRefWarnText, fmtWarn } from '../js/getAuthWarn.mjs'
 import { getNameErrs, mapNameKp } from '../js/getNameErrs.mjs'
+import getColWidth from '../js/getColWidth.mjs'
+import showDialogFail from '../js/showDialogFail.mjs'
 import { isExternalRow } from '../js/externalRows.mjs'
 import { makeBaseline } from '../js/rowDigest.mjs'
 import { refsChanged, planDraftSync, isDraftStale, hasDraftNow } from '../js/draftSync.mjs'
@@ -830,17 +828,20 @@ export default {
             vo.syncTick++
         },
 
-        genOpt: function() {
+        genOpt: function({ rows = null } = {}) {
             // console.log('methods genOpt')
 
             let vo = this
+
+            //items, 表格之列: 未給 rows 者取 vo.items. 於空表新增列者以 rows 交入而不寫 vo.items: changeParams 重建草稿時讀過 vo.items, 寫入即觸發重算而以 store 重建, 洗掉新列
+            let items = rows === null ? vo.items : rows
 
             //default
             vo.itemsCheck = []
 
             //opt
             let opt = null
-            if (size(vo.items) > 0) {
+            if (size(items) > 0) {
 
                 //ks
                 let ks = vo.tabKeys
@@ -885,7 +886,7 @@ export default {
                 //opt
                 opt = {
                     language: vo.$t('aggridLanguage'),
-                    rows: vo.items,
+                    rows: items,
                     keys: ks,
                     kpHead,
                     // autoFitColumn: true,
@@ -898,9 +899,9 @@ export default {
                     },
                     defHeadMinWidth: 150,
                     kpHeadWidth: {
-                        'name': isnum(vo.widthUsersName) ? cdbl(vo.widthUsersName) : 200,
-                        'email': isnum(vo.widthUsersEmail) ? cdbl(vo.widthUsersEmail) : 300,
-                        'description': isnum(vo.widthUsersDescription) ? cdbl(vo.widthUsersDescription) : 300,
+                        'name': getColWidth(vo.widthUsersName, 200),
+                        'email': getColWidth(vo.widthUsersEmail, 300),
+                        'description': getColWidth(vo.widthUsersDescription, 300),
                         'cgrups': 300,
                         'isAdmin': 100,
                         'isActive': 100,
@@ -1136,8 +1137,16 @@ export default {
                 ...rows,
             ]
 
-            //save
-            vo.opt.rows = rows
+            //save, 資料表為空時尚無表格設定(genOpt 於無列時給 opt 為 null), 以新列建立表格並綁定編輯結束之監聽(同 rebuildDraft)
+            if (vo.opt === null) {
+                vo.genOpt({ rows })
+                vo.$nextTick(() => {
+                    vo.bindEditing()
+                })
+            }
+            else {
+                vo.opt.rows = rows
+            }
             // console.log('cloneDeep(vo.opt.rows)', cloneDeep(vo.opt.rows))
 
             //isModified
@@ -1407,7 +1416,9 @@ export default {
                     vo.isModified = true
 
                 })
-                .catch(() => {})
+                .catch((err) => {
+                    showDialogFail(vo, err)
+                })
 
         },
 

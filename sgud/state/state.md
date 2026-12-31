@@ -4,18 +4,26 @@
 
 - 較早之歷輪紀錄 25 段已移至 `sgud/state/state_rounds_20261222.md`(只搬移、未改寫;需要某輪之細節時以代號或日期 Grep 該檔,不必整份讀入).
 
+## 近期進度(2026-12-31 wp1901: SDK 回呼與落定分離、選項讀取統一、空表新增、唯讀頁只採納一欄、離線工具收緊; 版本晚於 1.1.129)
+
+- **現況(完成)**: 規則與站點見 `rulebook_security_gate.md`(R-OPT-01 第 6～10 點、R-EDITMODE-01 第 5、6 點、R-STA-GUARD-01 第 5、6 點、R-LANG-EXT-01、R-SDK-CALLBACK-01)、`rulebook_sync_external.md`(R-TOOL-SAMEFILE-01、R-SHIP-TOOLS-01)、`rulebook_security_write.md`(R-ORM-04、R-KEY-01)、`rulebook_mechanism_ui.md`; 設計見 ADR-055; 破壞性變更見 README〈Upgrade Notes〉「Later than 1.1.129」.
+- **共用函數(新)**: `src/js/toId.mjs`、`src/js/getColWidth.mjs`、`src/js/showDialogFail.mjs`、`src/js/getUrlBase.mjs`、`server/getSaveFail.mjs`、`server/tools/readExport.mjs`; 測試工具 `test/tools/vueLoad.mjs`(於 Node 執行單檔元件之 `<script>`, 不編譯樣板)、`test/tools/swapDist.mjs`.
+- **測試(新)**: `api-optRead`(埠 8577)、`unit-listPages`、`unit-perm-conn`、`unit-procLang`、`unit-staLogs-eventKeys`、`unit-swapDist`、`unit-toId`; e2e 加 `e2e-init` E2E-009、`e2e-targets` E2E-014、`e2e-rela-user-grup` E2E-017(皆語意斷言, 不產標準圖).
+- **最近一次驗證(全套)**: 2026-12-31 14:04 起, 牆鐘 48 分: 5776 passing、0 failing、2 pending(`rest` 段 5356、`e2e` 段 420); `test/pics` 變動 0; `dist/` 於全套前重建. 變異檢查未涵蓋 `server/tools/*` 與 `server/WWebPerm.mjs`. 本輪新增之 eslint 錯誤 12 處(皆為排版樣式與未用變數, 如 `test/unit-perm-conn.test.mjs`、`src/js/refCascade.mjs` 之 `newById`), 下次改動該檔時修.
+- **已知限制**: ①同名並存之權限, 只有規則(`crules`)以停用為準, 群組與權限之指派仍以啟用者為準(與伺服端相同, 見 ADR-055 決定 7); ②空表新增第一筆而未存時切換語系, 表頭文字於儲存或重新載入後才更新; ③事件名恰為 `count` 者於統計圖只計入總數, 統計表照列.
+
 ## 近期進度(2026-12-28 wp1532: 檢查函數收緊與時限、設定給錯即拒絕啟動、唯讀頁後端亦拒絕、同步端點先驗證再收本體; 版本晚於 1.1.128)
 
 - **現況(完成)**: 規則與站點見 `rulebook_security_gate.md`(R-CHECK-01、R-OPT-01、R-EDITMODE-01、R-SYNC-PREAUTH-01、R-ACCESS-01、R-STA-GUARD-01), 設計見 ADR-054, 破壞性變更見 README〈Upgrade Notes〉第一則.
 - **依賴**: w-serv-hapi 1.1.94(每條路由須宣告 `gate`; 本套件四條皆 `'public'`, 身分由處理函數驗)、wsemi 1.9.129、w-serv-orm 1.1.97、w-syslog 1.0.111、w-component-vue 2.5.124; `engines.node` 為 `>=24`.
 - **全套(2026-12-28 09:19 起, 牆鐘 44 分)**: 5655 passing、0 failing、2 pending(`rest` 段 5240、`e2e` 段 415); `test/pics` 變動 0; `dist/` 於全套前重建.
 - **測試**: 新增 `unit-accessTable`、`unit-editMode`、`unit-staInforGuard`、`api-accessRoute`、`api-editModeSave`(後二者自起後端, 埠 8576).
-- **已知限制**: ①兩頁設定不同(如群組頁可編、使用者頁唯讀)時, 後端不另限制可改之欄位; ②同步端點未通過者之本體不收取, 本體很大而仍在傳送之請求端可能只看到連線中斷; ③時限對同步執行之注入函數無效.
-- **未改(範圍外之發現)**: `staLogsCore.mjs` 之 `if (errTemp)` 仍以錯誤值真假判斷失敗; `syncCore.mjs` 入口仍用 `isearr(rowsIn)`(回覆鍵相同).
+- **已知限制**: ①(已解除, 見上節)兩頁設定不同時後端只採納該對話框所改之一欄; ②同步端點未通過者之本體不收取, 本體很大而仍在傳送之請求端可能只看到連線中斷; ③時限對同步執行之注入函數無效.
+- **未改(範圍外之發現)**: `staLogsCore.mjs` 之 `if (errTemp)` 仍以錯誤值真假判斷失敗.
 
 ## 近期進度(2026-12-15 pl207〔任務 20261215170300〕: 伺服器日誌(srLog)內容依跨套件規格 D6 整理、自寫遮罩函數退場改用 wsemi 共用函數; 修正輪＝單輪,未發布,待主控複審與全套)
 
-> 報告 `pl207-修正報告.md`(主控任務 20261215170300 之 agent-out); 帳本 R-LOG-01／R-LOG-02／R-LOG-03(`rulebook_security.md`)、ADR-053(`spec/設計要點與取捨.md`; 取代 ADR-023／040／045／046／047／051 中與 log 內容有關之敘述, 各舊則已加註); 回饋 `sgud/feedback/feedback.md` 第 18～20 列.
+> 報告 `pl207-修正報告.md`(主控任務 20261215170300 之 agent-out); 帳本 R-LOG-01／R-LOG-02／R-LOG-03(`rulebook_security_diag.md`)、ADR-053(`spec/設計要點與取捨.md`; 取代 ADR-023／040／045／046／047／051 中與 log 內容有關之敘述, 各舊則已加註); 回饋 `sgud/feedback/feedback.md` 第 18～20 列.
 
 - **現況(完成)**:
   - **自寫遮罩退場**: 刪除 `server/maskLog.mjs`、`server/maskRaw.mjs` 與其測試(`unit-maskLog`、`unit-maskRaw`、`api-maskRaw`、`tools/maskRawChild`); 日誌內容之單一處理點為 `server/srLog.mjs`(`logText`、`logResKey`、`logMsgKey` 與選項 `LOG_TEXT_OPT`、`LOG_ERR_OPT`, 皆由 ≥2 個 wsemi 函數加本套件固定選項組成, 非轉手包裝); 其餘站點直接引用 wsemi `maskDiagToken`／`maskDiagText`／`maskDiagCtrl`／`maskDiagHttpUrl`／`getDiagBriefErr`／`getDiagShape`; 自 procCore／syncCore／writeWithCascade／createRouteResult 移除 `secrets` 參數. 退場 Grep(src、server、test、toolg、根目錄腳本)程式碼 0 處(測試內之註解與守門之字面值為歷史說明或反向斷言).
@@ -29,7 +37,7 @@
 
 ## 近期進度(2026-11-26 m667c3〔任務 20261126180310, 排程第 667 項 w-web-perm 部分〕: wsemi 1.9.80 列舉函數第 2 參數改 `opt`, 統計日誌掃描明給 `{ levelLimit: 1 }`; 修正輪＝單輪,未發布,待主控複審)
 
-> 報告 `m667c3-修正報告.md`(主控任務 20261126180310 之 agent-out); 帳本 R-FS-LEVEL-01(`rulebook_mechanism.md`)、e2e 對照表新增一列(`rulebook_testscope.md`); 回饋 `sgud/feedback/feedback.md` 第 16～17 列.
+> 報告 `m667c3-修正報告.md`(主控任務 20261126180310 之 agent-out); 帳本 R-FS-LEVEL-01(`rulebook_mechanism.md`)、e2e 對照表新增一列(`rulebook_testscope_expand.md`); 回饋 `sgud/feedback/feedback.md` 第 16～17 列.
 
 - **現況(完成)**:
   - **依賴**: `wsemi ^1.9.80`(實裝 1.9.80); 另升自有套件至最新: `w-data-collector ^1.0.83`、`w-syslog ^1.0.71`、`w-package-tools ^1.1.32`. 未改 `version`(1.1.71)、`script.txt`、`dist/`、`docs/`、`test/pics`.
@@ -41,7 +49,7 @@
 
 ## 近期進度(2026-11-24 twp3〔任務 20261124014253, 排程第 609 項 w-web-perm 部分〕: `src/plugins/mShare.mjs` 之本地 `nameOfErr` 與 `(typeof …)` 字面值改用 wsemi `getDiagBriefErr`／`getDiagShape`, 本地型別／錯誤摘要函數盤點; 修正輪＝單輪,未發布,待主控複審)
 
-> 報告 `dnow/20261124014253/agent-out/twp3-修正報告.md`(證據 `…\twp3-evidence\` 與本庫 `spec/evidence/twp3-20261124/`); 帳本 R-CONSOLE-NOVAL-03(`rulebook_security.md`)、e2e 對照表新增一列(`rulebook_testscope.md`); ADR-052; 回饋 `sgud/feedback/feedback.md` 第 13～15 列.
+> 報告 `dnow/20261124014253/agent-out/twp3-修正報告.md`(證據 `…\twp3-evidence\` 與本庫 `spec/evidence/twp3-20261124/`); 帳本 R-CONSOLE-NOVAL-03(`rulebook_security_diag.md`)、e2e 對照表新增一列(`rulebook_testscope_expand.md`); ADR-052; 回饋 `sgud/feedback/feedback.md` 第 13～15 列.
 
 - **現況(完成)**:
   - **609**: `nameOfErr` 刪除; `cvStrToArr` 兩行 console 改 `getDiagShape(c|kp, { keys: false })`／`getDiagBriefErr(err)`(輸出 `cvStrToArr: JSON5.parse failed (string) { errType: 'SyntaxError' }`; 修前 `… (typeof string) SyntaxError`); 授權值之鍵為群組／權限／規則名稱(資料), 故型別標示用 `{ keys: false }`(物件 `(object)`、陣列 `(array, length=N)`); 被植入識別字之 `err.name` 不再印出(修前原樣印出, 實測). JSDoc 與 README 之 `error` 事件範例改 `getDiagBriefErr(err)`(含匯入行). **本套件 console 用途之本地型別／錯誤摘要函數已無**; 非 console 用途保留(以 DLS-013 釘住「錯誤類別名稱擷取」之檔集合): `server/wrapInjected.mjs` `describeUpstream`(srLog 之 `upstreamName`)、`src/fetchJson.mjs` `errDesc`(SDK reject 之 `message` 契約); 另 `maskTok`／`maskUrl` 之 `(${typeof x})`(M 契約)、`safeCtl`(私有)、`server/WWebPerm.mjs` 六站原生 `typeof` 單字輸出依主控已定不改. 全表見 ADR-052 與報告 1.2.

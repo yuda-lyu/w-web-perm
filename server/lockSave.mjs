@@ -25,15 +25,17 @@ function createLockSave(cst) {
             errKey = 'saveInProgress'
         }
 
+        //checkWithSet 為同步之「查無即占位」, 回 false 即已被占用; 占用與否只看其回傳, 不比對錯誤文字(fn 以任何文字 reject 皆原樣 bubble)
         let key = `${op}:${operatorId}`
-        return await cst.setWithFree([key], fn)
-            .catch((err) => {
-                //remap setWithFree 之占位衝突 → i18n key; fn 內之 reject 原樣 bubble
-                if (err === `setWithFree: key in use: ${key}`) {
-                    return Promise.reject(errKey)
-                }
-                return Promise.reject(err)
-            })
+        if (cst.checkWithSet(key) === false) {
+            return Promise.reject(errKey)
+        }
+        try {
+            return await fn()
+        }
+        finally {
+            cst.del(key) //只有占位成功者才釋放; 刪除於呼叫當下完成
+        }
     }
 
     return lockSave

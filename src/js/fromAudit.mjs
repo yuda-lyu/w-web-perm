@@ -24,7 +24,6 @@ const IMPACT_KIND = { grups: 'Grup', pemis: 'Pemi' }
 
 
 let isStr = (v) => typeof v === 'string'
-let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 let isObj = (v) => v !== null && typeof v === 'object'
 let arr = (v) => (Array.isArray(v) ? v : [])
 let hasId = (r) => isObj(r) && isStr(r.id) && r.id !== '' //可寫回／可刪除之列須有非空字串主鍵(ORM 以字串主鍵定位)
@@ -304,7 +303,7 @@ function planPurgeFrom(p) {
     if (keyTable === 'users') {
         plan.nAdmin = hit.filter((r) => r.isAdmin === 'y').length
     }
-    let ref = hasOwn(REF_OF, keyTable) ? REF_OF[keyTable] : null //users 無引用端
+    let ref = Object.hasOwn(REF_OF, keyTable) ? REF_OF[keyTable] : null //users 無引用端
     if (ref !== null) {
         plan.holder = ref.holder
         plan.field = ref.field
@@ -331,7 +330,7 @@ function planPurgeFrom(p) {
     plan.nDelHolders = rp.nDelHolders
     plan.nExternal = rp.nExternal
     plan.impact.nRefs = rp.nDelHolders
-    if (hasOwn(IMPACT_KIND, keyTable)) {
+    if (Object.hasOwn(IMPACT_KIND, keyTable)) {
         let im = getDelImpact(plan.delIds, rowsOld, holders, IMPACT_KIND[keyTable], rowsNew)
         plan.impact.nAnd = Math.min(im.nAnd, rp.nDelHolders)
         plan.impact.nWiden = im.nWiden

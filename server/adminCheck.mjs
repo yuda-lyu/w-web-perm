@@ -12,7 +12,7 @@ function isAdminRow(row) {
     if (row === null || typeof row !== 'object' || Array.isArray(row)) {
         return false
     }
-    let has = (k) => Object.prototype.hasOwnProperty.call(row, k)
+    let has = (k) => Object.hasOwn(row, k)
     return has('isActive') && has('isAdmin') && row.isActive === 'y' && row.isAdmin === 'y'
 }
 
@@ -42,7 +42,7 @@ function isSystemAppUser(user) {
     if (user === null || typeof user !== 'object' || Array.isArray(user)) {
         return false
     }
-    let has = (k) => Object.prototype.hasOwnProperty.call(user, k)
+    let has = (k) => Object.hasOwn(user, k)
     return has('id') && typeof user.id === 'string' && user.id.startsWith(SYSTEM_APP_ID_PREFIX) && has('isApp') && user.isApp === 'y' && has('isAdmin') && user.isAdmin === 'y'
 }
 
@@ -62,7 +62,7 @@ function isExtAdminUser(user) {
     if (user === null || typeof user !== 'object' || Array.isArray(user)) {
         return false
     }
-    return Object.prototype.hasOwnProperty.call(user, 'isAdmin') && user.isAdmin === 'y'
+    return Object.hasOwn(user, 'isAdmin') && user.isAdmin === 'y'
 }
 
 

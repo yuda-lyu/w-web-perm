@@ -21,7 +21,7 @@ import assert from 'assert'
 import JSON5 from 'json5'
 import { startServersOnce, cleanup, launchBrowser, openApp, captureStableWithBox, rowBoxSel, waitUntilExist, getResolvedActiveTargets, assertBaselineMatch, typeIntoCell, captureBaseSeedOnce, resetDb, restoreDbOnce, resetDbTables, restoreDbTablesOnce, clickNavItem, setLang, MDI, iconBtn, checkRow, toggleEditMode, editSwitchLoc, clickAdd, cellHasWarn, clickSave, saveAndWaitModal, assertModalMsg, expTemplate, expectConfirmBox, expectResultBox, saveConfirmYesAndWaitModal, clickModalBtn, waitModalGone, topModalLines, rowIndexByCell, pageSaveShown, dismissResultModal } from './tools/e2e-setup.mjs'
 import { callRpc, TOKEN_ADMIN, readTables, restoreTables, selectAllRows, editTableRows } from './tools/api-setup.mjs'
-import { runBaselineCase, createBaselineGate, gridContentBox, itemsUnionBox } from './tools/e2eLib.mjs'
+import { runBaselineCase, createBaselineGate, gridContentBox, itemsUnionBox, LAUNCH_HOOK_TIMEOUT_MS } from './tools/e2eLib.mjs'
 
 const PICS_DIR = './test/pics/targets'
 const LANGS = ['eng', 'cht']
@@ -452,7 +452,7 @@ else {
         describe(`e2e-targets (${lang})`, function() {
             this.timeout(180000)
             before(async function() {
-                this.timeout(200000)
+                this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
                 await startServersOnce()
                 //擷取 BASE_SEED 一次（用臨時 browser）
                 if (!BASE_SEED) { BASE_SEED = await captureBaseSeedOnce('targets') }
@@ -566,7 +566,7 @@ else {
         }
 
         before(async function() {
-            this.timeout(400000)
+            this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
             await startServersOnce()
             if (!BASE_SEED) { BASE_SEED = await captureBaseSeedOnce('targets') }
             snapTables = await readTables()
@@ -647,6 +647,38 @@ else {
                         assert.deepEqual(treeU, srt([T_C, T_BB]), '儲存後 ref-u 之授權只剩 專案A/頁C、專案B/頁A/區塊B')
                         assert.ok(!treeU.includes(T_KEEP_NEW), '新 id 不繼承舊 id 之引用, 不在 ref-u 之授權樹內')
                         assert.deepEqual(await resolvedOf(page, BASE_UIDS), auth0, '儲存前後 base seed 使用者之授權逐位相同')
+                    })
+                }
+                finally {
+                    await restoreAndVerify()
+                }
+            })
+        }
+
+        // ----- E2E-014: 標的表為空時新增第一筆 -----
+        //  修前: 資料表為空時尚無表格設定(畫面為沒有任何列之空表格), 按新增即拋錯(TypeError), 畫面沒有反應.
+        for (const lang of LANGS) {
+            it(`E2E-014-add-on-empty [${lang}]: (spec 流程_後台標的清單 E2E-014) 標的表沒有任何資料時按新增 → 表格出現一列空白新列; 填 id 後儲存成功, 庫內即為該一筆`, async function() {
+                try {
+                    const r = await callRpc('updateTargets', [[]], TOKEN_ADMIN) //前置: 清空標的表(權限之規則隨之移除, 收尾一併還原)
+                    assert.ok(r.ok, `清空標的表應成功, 實得 ${JSON.stringify(r).slice(0, 200)}`)
+                    assert.strict.equal((await selectAllRows('targets')).length, 0, '前提: 標的表為空')
+                    await withPageLang(lang, async (page) => {
+                        const errs = []
+                        page.on('pageerror', (e) => errs.push(e.name))
+                        await clickNavItem(page, await page.evaluate(() => window.$vo.$t('mmTargets')))
+                        await waitUntilExist(page, '空表格', () => document.querySelectorAll('.ag-root-wrapper').length === 1)
+                        assert.strict.equal(await page.locator('.ag-row').count(), 0, '空表時沒有任何列')
+                        await clickAdd(page)
+                        await waitUntilExist(page, '新列', () => document.querySelectorAll('.ag-center-cols-container .ag-row, .ag-row[row-index]').length > 0)
+                        await typeIntoCell(page, 0, 'id', 'e2e/空表/第一筆')
+                        assert.strict.equal(await hasIdCell(page, 'e2e/空表/第一筆'), true)
+                        await clickSave(page)
+                        await expectResultBox(page, '成功彈窗', await page.evaluate(() => window.$vo.$t('targetSaveTargetsSuccess')))
+                        await dismissResultModal(page)
+                        assert.deepEqual((await selectAllRows('targets')).map((v) => v.id), ['e2e/空表/第一筆'])
+                        assert.strict.equal(await hasIdCell(page, 'e2e/空表/第一筆'), true, '儲存後該列仍在畫面')
+                        assert.deepEqual(errs, [], '畫面沒有未處理之錯誤')
                     })
                 }
                 finally {

@@ -1,7 +1,7 @@
 const http = require('http')
 
 //dev server 之 /api proxy 重用至後端之連線(排程第 347 項, R-E2E-PROXY-01; 同型現象由 w-web-sso 排程第 324 項先查得): http-proxy 未給 agent 時以 agent:false 每個請求新開一條連線並送 Connection: close,
-//後端回應之 connection: close 又被轉回瀏覽器, 使每個 /api 請求於「瀏覽器→dev server」「dev server→後端」兩段各留一個 TIME_WAIT(量測與判讀見 sgud/rule/rulebook_test.md 之 R-E2E-PROXY-01)
+//後端回應之 connection: close 又被轉回瀏覽器, 使每個 /api 請求於「瀏覽器→dev server」「dev server→後端」兩段各留一個 TIME_WAIT(量測與判讀見 sgud/rule/rulebook_test_e2e.md 之 R-E2E-PROXY-01)
 const proxyAgent = new http.Agent({ keepAlive: true })
 
 module.exports = {

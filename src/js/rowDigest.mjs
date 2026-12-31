@@ -13,9 +13,6 @@ import { buildBaseline, compareBaseline as compareCore, isBaselineValid, digestR
 import contracts from '../schema/contracts/index.mjs'
 
 
-let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
-
-
 /**
  * 取得表之寫入契約(表名須為 targets／pemis／grups／users)
  *
@@ -23,7 +20,7 @@ let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
  * @returns {Object} 回傳寫入契約
  */
 function getContract(keyTable) {
-    if (typeof keyTable !== 'string' || !hasOwn(contracts, keyTable)) {
+    if (typeof keyTable !== 'string' || !Object.hasOwn(contracts, keyTable)) {
         throw new Error(`invalid keyTable of contract: ${String(keyTable)}`)
     }
     return contracts[keyTable]

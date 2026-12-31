@@ -1,4 +1,4 @@
-//srLog 位置定位(test/tools/srLogMark.mjs)單元測試。對應 sgud/rule/rulebook_test.md R-SRLOG-MARK-01(第 101 項 run10: API-RC-044 偶發失敗「讀到 0 行」之根因修正)。
+//srLog 位置定位(test/tools/srLogMark.mjs)單元測試。對應 sgud/rule/rulebook_test_helper.md R-SRLOG-MARK-01(第 101 項 run10: API-RC-044 偶發失敗「讀到 0 行」之根因修正)。
 //規格(R-SRLOG-MARK-01):
 //  M1 標記之後新增的完整行必被讀到, 與行內 time 欄位之值無關(後端行程之時鐘可比測試行程慢或快 1~2 ms 以上)
 //  M2 標記之前已在檔內之行必不被讀到(含其 time 在「未來」者)

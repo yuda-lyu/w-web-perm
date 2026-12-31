@@ -1,6 +1,7 @@
-import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
+
 import iseobj from 'wsemi/src/iseobj.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 
 
 let kpLang = {
@@ -1348,22 +1349,22 @@ let kpLang = {
 
 let init = (opt = {}) => {
 
-    //kpLangExt
-    let kpLangExt = get(opt, 'kpLangExt')
-    if (!iseobj(kpLangExt)) {
-        kpLangExt = {}
-    }
+    //rd, 標籤同 WWebPerm; webName、webDescription、kpLangExt 之有效性只在此檢查: 無效者視為未給, opt.debug 為 true 時各提示一次(訊息不含內容)
+    let rd = getOptReader('w-web-perm', opt)
 
     //webName
-    let webName = get(opt, 'webName')
-    if (!iseobj(webName)) {
-        webName = {}
-    }
+    let webName = rd('webName', {}, iseobj, 'a non-empty object', '{}')
 
     //webDescription
-    let webDescription = get(opt, 'webDescription')
-    if (!iseobj(webDescription)) {
-        webDescription = {}
+    let webDescription = rd('webDescription', {}, iseobj, 'a non-empty object', '{}')
+
+    //kpLangExt, 某鍵之值不是「語系對文字」之物件(null、字串、空物件等)者略過該鍵, 內建之同名鍵維持原文字(規則帳本 R-LANG-EXT-01)
+    let kpLangExtIn = rd('kpLangExt', {}, iseobj, 'a non-empty object', '{}')
+    let exts = Object.entries(kpLangExtIn)
+    let extsOk = exts.filter(([, v]) => iseobj(v))
+    let kpLangExt = Object.fromEntries(extsOk)
+    if (extsOk.length < exts.length) {
+        rd.warn('kpLangExt', 'an object whose values are non-empty objects', '{} for those keys')
     }
 
     //kp
@@ -1376,11 +1377,9 @@ let init = (opt = {}) => {
     }
 
     //ext kpLangExt
-    if (iseobj(kpLangExt)) {
-        kp = {
-            ...kp,
-            ...kpLangExt,
-        }
+    kp = {
+        ...kp,
+        ...kpLangExt,
     }
 
     //webName

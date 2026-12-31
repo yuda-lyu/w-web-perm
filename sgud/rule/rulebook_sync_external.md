@@ -2,7 +2,7 @@
 
 本檔為 `sgud/rule/rulebook.md` 之分冊(2026-10-22 主控依使用者指示自原 312KB 之帳本依類型分拆; 2026-10-23 perm-run01 再將 `rulebook_sync.md`〔73KB〕依類型拆為四冊, 節(###)之標題與內容不變, 依規則編號 `R-…` 查找者請用 `rulebook.md` 之索引).本冊收自 `rulebook_sync.md` 之「外部列受保護與過期快照基準」一節的 R-EXT-OWN-01、R-SHIP-TOOLS-01; 同節之 R-BASELINE-01、R-DRAFT-KEEP-01、R-RELOAD-GUARD-01 在 `rulebook_sync_baseline.md`.
 
-## 外部列受保護與過期快照基準(2026-10-22 run07, ADR-037; 來源: 使用者 2026-10-21「以外部同步為主」裁示、主控依原則定案 F-23／F-26〔`C:\opensrcOper\dnow\20261021095534\主控依原則定案-F07-F23.md`〕、`R-PRINCIPLE-00` 原則 3／5 與適用表 k、l)
+## 外部列受保護與過期快照基準(2026-10-22 run07, ADR-037; 來源: 使用者 2026-10-21「以外部同步為主」裁示、主控依原則定案 F-23／F-26〔`<主控專案>/dnow/20261021095534/主控依原則定案-F07-F23.md`〕、`R-PRINCIPLE-00` 原則 3／5 與適用表 k、l)
 
 ### R-EXT-OWN-01 外部列守門: 後台整表寫入不得改動外部列之身分／結構欄, 單一擁有者 `src/js/externalRows.mjs`(l)
 
@@ -70,6 +70,7 @@ rg -n "pickClientOpt|optClient" server
 - **執行方式(README 同步)**: 工作目錄＝部署端專案根, 以 `node node_modules/w-web-perm/g_<name>.mjs` 執行; 資料夾 `./db`(`g_getSettings.mjs` 之 `dbUrl`)與備份檔皆為 cwd 相對; `--db <資料夾>` 覆寫(資料夾須已存在, 不憑空建庫); `w-orm-lmdb`／`w-serv-orm`／`wsemi` 由安裝後之套件位置向上解析.
 - **CLI 入口判斷(外審 sol #5)**: 離線稽核 CLI(`authRefsAudit.mjs`／`nameDupReport.mjs`)以 `server/tools/isMain.mjs` 判斷是否為入口——套件經 symlink／junction 安裝(npm link、pnpm、workspaces)時 node 以真實路徑載入入口而 `process.argv[1]` 維持命令列路徑, 字串比對會使 CLI 靜默不執行; 兩邊取 `realpath` 再比對.
 - **備份保真(外審 sol #2)**: `authRefsClean.runClean` 與 `fromTools.backupBefore` 共用 `fromTools.isJsonLossy`(JSON 往返須嚴格相等), 備份(JSON)不保真者於任何備份與寫入前中止(stage `backupFidelity`).
+- **離線稽核 CLI 之輸入與離開碼(2026-12-31 wp1901; `authRefsAudit.mjs`、`nameDupReport.mjs`)**: 讀匯出檔只經 `server/tools/readExport.mjs`(`fsReadJson` 加 `chkFsResult`). 離開碼: 0 為完成; 1 為匯出檔讀不到、不是 JSON、沒有資料(內容不是「含各表之物件」, 含 `[]`)或寫不出 `--clean-out`; 2 為用法不符(缺檔名、`--mapping-by` 給了而非所列值、`--clean-out` 與輸入同檔或目標已存在). 錯誤輸出只有檔名與固定原因, 不帶檔案內容、路徑與解析器之原文. `--mapping-by id` 只報 `id` 鍵, 不改用別的鍵. `--clean-out` 以 `fsWriteTextAtomic` 寫出. 取錯誤文字一律 wsemi `getErrorMessage`, 不讀 `err.message`(`fromTools.mjs`、`authRefsClean.mjs`、`authRefsAudit.mjs`). 測試: `unit-nameDupReport` ND-012～ND-014、`unit-refAudit` RA-038、RA-039、RA-040b.
 - **守護測試**: `unit-shipTools`(ST-001 出貨清單含 8 個工具檔〔含 `isMain.mjs`〕與其所需之 `g_getSettings`／`g_mOrm`／`src/js/{refAudit,fromAudit,cvKpToArr}`; ST-002 出貨清單不含 dspec〈自有套件之npm發布範圍〉「套件測試之 npm 包檢查」①所列不得入包項〔`.exe`／`.dll`／`.node`／`.msi`／`.zip`／`.7z`／`.gz`／`.tgz`、`bin/` 除 `manifest.json` 外、`CLAUDE*.md`、`tmp/`、`test/_tmp/`、`.env`; 不再斷言 `test/`、`spec/` 不在〕且 `test/tools/` 不留四個舊檔(pm286 前為「不含 `test/`、`spec/`、`CLAUDE*.md`」); ST-002b 禁入判斷式負向對照; ST-003 五個入口之相對 import 閉包皆在出貨清單內、不在 `test/`、`spec/` 之下〔pm286 增; 明確斷言〕且閉包內無無法靜態解析之載入〔非字面 `import()`、`require`、`createRequire`〕; ST-004 掃描器負向對照; ST-005a／b `isMain` 與以 junction 安裝時兩個 CLI 仍有輸出); `unit-fromAudit` FA-190(工具不得匯入 `server/` 之後端模組, 僅 `server/tools/` 例外, 且 `server/tools/*` 不得匯入 `../x.mjs`).
 - **盤點指令(可重跑)**:
 
@@ -86,6 +87,7 @@ npm pack --dry-run --json  (輸出於新版 npm 為以套件名為鍵之物件; 
 
 - **規則**: 以 `fs.statSync` 之 `ino` 判斷同一檔(硬連結別名)時一律傳 `{ bigint: true }` 並以 BigInt 比對(`a.ino !== 0n && a.ino === b.ino && a.dev === b.dev`). 預設 Number 只有 53 位元精度, NTFS 檔案識別碼＝序號(高 16 位元)＜＜48＋記錄號(低 48 位元), 序號 ≥ 32 即超過 2**53; 相鄰 MFT 記錄(同序號、記錄號差 1)之不同檔轉成 Number 後相同 → 被誤判為同一檔 → `authRefsAudit.mjs --clean-out` 拒絕寫出(離開碼 2, `失敗: --clean-out 不得與輸入匯出檔為同一檔`). 判準單一擁有者 `server/tools/authRefsAudit.mjs:isSameFile(fpA, fpB, statFn)`(`statFn` 為單元測試注入接縫).
 - **外審 sol 補強(#6／#7, 2026-10-24)**: ①路徑字串比對僅 `win32` 不分大小寫(`isSameFile(…, platform = process.platform)`), 其他平台大小寫敏感——`in.json` 與 `IN.json` 在大小寫敏感檔案系統可為不同檔, 原一律轉小寫會誤拒(RA-037d); ②兩者皆存在時先比 `fs.realpathSync.native`(解開符號連結與父目錄別名), 再比 BigInt inode＋dev——檔案系統不提供可用 inode(`ino=0n`)時符號連結別名仍被辨識, 不致被當成不同檔而覆寫輸入匯出檔(RA-037e: 以目錄 junction 驗證, 此環境檔案符號連結需特權〔EPERM〕, RA-036e 亦因此略過).
+- **2026-12-31 wp1901 改寫**: 自寫之 `isSameFile` 退場, 改用 wsemi 之 `fsIsSameFile`(以 bigint 取 dev 與 inode、解開連結、Windows 不分大小寫, 上列兩點之判準皆在其內). `authRefsAudit.mjs` 為 `fsIsSameFile(fp, cleanOut, { whenUnknown: true, missingByPath: true })`: 無法判定時視為同一檔而拒絕寫出, 兩者皆不存在時依位置比對; `isMain.mjs` 為 `fsIsSameFile(fileURLToPath(importMetaUrl), argv1)`: 無法判定時不是入口. 上列「判準單一擁有者」「注入接縫 `statFn`」為改前之敘述. 新增之同類判斷直接用該函數, 不另寫. 另: `--clean-out` 之目標已存在者(不論是否為同一檔)一律拒絕並提示先移走或換檔名, 不提供覆寫選項.
 - **根因證據(2026-10-24, Windows 11 / NTFS / Node 24)**: ①未改碼重跑 `unit-refAudit` 8 次失敗 1 次(12.5%), 失敗為 RA-037「不同路徑正常」之第三次 `--clean-out out1`(`in.json` 與已存在之 `in.json.clean`); ②`tmp/perm-run01/inoProbe2.mjs` 批量建立／刪除 6000 個檔: 293 對「不同檔、`statSync().ino` Number 相同而 BigInt 不同」(例: `12384898979555387` 與 `…388`), 全部 ino 皆 > 2**53; ③修後同檔案 30 次全綠(50 passing/次).
-- **站點全集**: `rg -n "\.ino\b" server src g_*.mjs`(期望: 只有 `authRefsAudit.mjs:isSameFile`); 其他「同一檔」判定(`authRefsClean` 的 `--backup` 與資料庫檔別名)走 `wx` 旗標與路徑正規化, 不比 inode(RA-057／058).
+- **站點全集**: `rg -n "\.ino\b" server src g_*.mjs`(期望: 0 列; 2026-12-31 前為 `authRefsAudit.mjs:isSameFile`)、`rg -n "fsIsSameFile\(" server`(期望: `authRefsAudit.mjs`、`isMain.mjs` 各 1); 其他「同一檔」判定(`authRefsClean` 的 `--backup` 與資料庫檔別名)走 `wx` 旗標與路徑正規化, 不比 inode(RA-057／058).
 - **測試**: `unit-refAudit` RA-037b(注入 `statFn` 之相鄰 inode 單元, 修前紅)、RA-037c(真實檔案系統找出 Number 相同而 BigInt 不同之檔對, 以 CLI 實跑 `--clean-out`, 修前紅〔離開碼 2〕; 此環境找不到這類檔對則略過).

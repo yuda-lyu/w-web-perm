@@ -33,7 +33,7 @@ import {
     dismissResultModal, clickModalBtn, waitModalGone, topModalLines, expectConfirmBox, expectResultBox, answerConfirm, rowIndexByCell, pageSaveShown,
 } from './tools/e2e-setup.mjs'
 import { editTableRows, selectAllRows } from './tools/api-setup.mjs'
-import { createBaselineGate } from './tools/e2eLib.mjs'
+import { createBaselineGate, LAUNCH_HOOK_TIMEOUT_MS } from './tools/e2eLib.mjs'
 import {
     TREE, T, BASE_UIDS, ON, mkU, mkG, fmtT, tOf, syncRows, snapTables, rowOf, hasRow, createIsolation, makeRunner,
     waitCellGone, waitNameGone, hasName, hasCell, enterPage, gotoTargets, cellWarnTitle, topModalBox,
@@ -485,7 +485,7 @@ else {
         describe(`e2e-ref-cascade (${lang})`, function() {
             this.timeout(300000)
             before(async function() {
-                this.timeout(400000)
+                this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
                 await startServersOnce()
                 await iso.capture() //擷取三表現況為還原依據(須為 pristine base seed 且無外部列)
             })

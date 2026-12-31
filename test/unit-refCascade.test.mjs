@@ -2323,10 +2323,11 @@ describe('unit-refCascade (引用連帶純函數: 改名級聯與刪除清理, R
             assert.strictEqual(outAsg.length, 0, `白名單外之直接賦值授權欄位:\n  ${fmt(outAsg)}`)
         })
 
-        it('RC-505 refCascade.mjs 為純函數檔(前後端共用): 只匯入 json5、wsemi/src/iseobj.mjs、./getPropKey.mjs(不依賴 Vue／DOM／ORM／fs)', function() {
+        it('RC-505 refCascade.mjs 為純函數檔(前後端共用): 只匯入 json5、wsemi/src/iseobj.mjs、./getPropKey.mjs、./toId.mjs(不依賴 Vue／DOM／ORM／fs)', function() {
             let fp = path.join(ROOT, 'src/js/refCascade.mjs')
             let imps = codeOf(fp).filter((x) => /^\s*import\b/.test(x.text)).map((x) => /from\s+['"]([^'"]+)['"]/.exec(x.text)[1]).sort()
-            assert.deepStrictEqual(imps, ['./getPropKey.mjs', 'json5', 'wsemi/src/iseobj.mjs'])
+            assert.deepStrictEqual(imps, ['./getPropKey.mjs', './toId.mjs', 'json5', 'wsemi/src/iseobj.mjs'])
+            assert.strictEqual(codeOf(path.join(ROOT, 'src/js/toId.mjs')).filter((x) => /^\s*import\b/.test(x.text)).length, 0, 'toId.mjs 無任何匯入')
         })
 
         it('RC-506 規劃用 id 之命名(__new__ 前綴)只在 refCascade.mjs(單一擁有者: server／其他 src 不得自行為未帶 id 之列補 id), 且後台整表寫入路徑(procCore.mjs)確有呼叫 fillIdlessIds; 外部匯入(syncCore.mjs)不呼叫(perm-run03: 每列依 srcKey 配對、皆帶明確 id, 不再「未帶 id 依名稱對應」)', function() {

@@ -1,11 +1,12 @@
 import path from 'path'
-import fs from 'fs'
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import keys from 'lodash-es/keys.js'
 import join from 'lodash-es/join.js'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import isstr from 'wsemi/src/isstr.mjs'
+import isenum from 'wsemi/src/isenum.mjs'
 import isarr1 from 'wsemi/src/isarr1.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import ispm from 'wsemi/src/ispm.mjs'
@@ -16,6 +17,9 @@ import strdelright from 'wsemi/src/strdelright.mjs'
 import pm2resolve from 'wsemi/src/pm2resolve.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
+import fsReadText from 'wsemi/src/fsReadText.mjs'
+import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import replace from 'wsemi/src/replace.mjs'
 import cacheSt from 'wsemi/src/cacheSt.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
@@ -42,6 +46,15 @@ import { createAuthorizeExec, wrapOperOrm } from './dataChannel.mjs'
 import { isAdminRow, isSystemAppUser, isExtAdminUser } from './adminCheck.mjs'
 import createRouteResult from './routeResult.mjs'
 import createFuncEditable from './editMode.mjs'
+
+
+//OPT_KEYS: opt 之全部鍵, opt.debug 為 true 時對不在此列之鍵提示(debug、funLog 由讀取器視為已知)
+let OPT_KEYS = [
+    'serverPort', 'checkTimeoutMs', 'webName', 'webDescription', 'webLogo', 'subfolder', 'urlRedirect', 'showLanguage', 'language',
+    'showModeEditTargets', 'showModeEditPemis', 'showModeEditGrups', 'showModeEditUsers', 'modeEditTargets', 'modeEditPemis', 'modeEditGrups', 'modeEditUsers',
+    'widthTargetId', 'widthTargetDescription', 'widthPemisName', 'widthPemisDescription', 'widthGrupsName', 'widthGrupsDescription', 'widthUsersName', 'widthUsersEmail', 'widthUsersDescription',
+    'mappingBy', 'cascadeRename', 'lockExternalRows', 'kpLangExt', 'logFd', 'logInterval', 'logNumKeep', 'staEventMock',
+]
 
 
 /**
@@ -77,7 +90,11 @@ import createFuncEditable from './editMode.mjs'
  * POST /syncAndReplaceTabs 於收取請求本體之前即驗證呼叫者, 本體送完後再驗一次, 故一次成功之請求會呼叫 getUserByToken 與 verifyAppUser 各兩次; 未通過者之本體不收取, 回覆後即關閉連線, 本體很大而仍在傳送之請求端可能只看到連線中斷.
  *
  * 畫面為唯讀者後端亦拒絕: 後台各清單頁之 opt.showModeEdit<頁> 與 opt.modeEdit<頁>(<頁> 為 Targets、Pemis、Grups、Users)都不是 'y'(modeEditUsers 另須不是 'for:grups')時該頁為唯讀;
- * 能送出某更新函數之頁都是唯讀時, updateTargets(管理對象頁)、updatePemis(權限頁)、updateGrups(群組頁、權限頁)、updateUsers(使用者頁、群組頁)回 saveTableReadOnly 而不寫入. POST /syncAndReplaceTabs 不受影響.
+ * 能送出某更新函數之頁都是唯讀時, updateTargets(管理對象頁)、updatePemis(權限頁)、updateGrups(群組頁、權限頁)、updateUsers(使用者頁、群組頁)回 saveTableReadOnly 而不寫入;
+ * 該表自己之頁為唯讀而由他頁之對話框送出者(使用者頁唯讀而群組頁可編輯、群組頁唯讀而權限頁可編輯), 只採納該對話框所改之欄(users 之 cgrups、grups 之 cpemis), 其餘欄位、新增、刪除與順序以資料庫現值為準. POST /syncAndReplaceTabs 不受影響.
+ *
+ * opt 各鍵只讀一次且只讀自有鍵. 給了而無效時, serverPort、mappingBy、logFd、logNumKeep 於建構時拋錯, 其餘各鍵用預設值;
+ * opt.debug 為 true 時, 用預設值者與未宣告之鍵各提示一次(每個鍵每個行程一次), 提示只有鍵名與允許之值, 不含所給之值.
  *
  * @class
  * @param {Function} WOrm 輸入資料庫ORM函數
@@ -90,16 +107,39 @@ import createFuncEditable from './editMode.mjs'
  * @param {Integer} [opt.serverPort=11006] 輸入伺服器通訊port，為1至65535之整數，數字字串亦可，未給時為11006，給了而無效(含0)則於建構時拋錯，預設11006。註：原opt.useCheckUser、opt.getUserById、opt.useExcludeWhenNotAdmin已隨w-serv-orm 1.1.9移除，給予undefined、null、false以外之值時建構即拋錯(錯誤訊息出自w-serv-orm之checkOptRemoved，並記srLog)；資料通道之使用者授權由verifyConn(verifyClientUser)負責、表操作只開放select，刪除該三鍵即可，無須替代設定
  * @param {Object} [opt.webName={}] 輸入站台名稱物件，至少包含語系eng與cht鍵的名稱，預設{}
  * @param {Object} [opt.webDescription={}] 輸入站台描述物件，至少包含語系eng與cht鍵的名稱，預設{}
+ * @param {Object} [opt.kpLangExt={}] 輸入擴充或覆寫之語系文字物件，鍵為語系文字之鍵名，值為物件{eng,cht}，值非物件之鍵略過，預設{}
  * @param {String} [opt.webLogo=''] 輸入站台logo字串，採base64格式，預設''
  * @param {String} [opt.subfolder=''] 輸入站台所在子目錄字串，提供站台位於內網採反向代理進行服務時，故需支援位於子目錄情形，預設''
  * @param {String} [opt.urlRedirect=''] 輸入錯誤時自動轉址字串，提供站台例如無法登入或驗證失敗時須自動轉址，預設''
+ * @param {String} [opt.language='eng'] 輸入預設語系字串，可選'eng'或'cht'，預設'eng'
+ * @param {String} [opt.showLanguage='n'] 輸入是否顯示語系選單，可選'y'或'n'，預設'n'
+ * @param {String} [opt.showModeEditTargets='n'] 輸入管理對象頁是否顯示編輯模式開關，可選'y'或'n'，預設'n'
+ * @param {String} [opt.showModeEditPemis='n'] 輸入權限頁是否顯示編輯模式開關，可選'y'或'n'，預設'n'
+ * @param {String} [opt.showModeEditGrups='n'] 輸入群組頁是否顯示編輯模式開關，可選'y'或'n'，預設'n'
+ * @param {String} [opt.showModeEditUsers='n'] 輸入使用者頁是否顯示編輯模式開關，可選'y'或'n'，預設'n'
+ * @param {String} [opt.modeEditTargets='n'] 輸入管理對象頁載入時是否為編輯模式，可選'y'或'n'，預設'n'
+ * @param {String} [opt.modeEditPemis='n'] 輸入權限頁載入時是否為編輯模式，可選'y'或'n'，預設'n'
+ * @param {String} [opt.modeEditGrups='n'] 輸入群組頁載入時是否為編輯模式，可選'y'或'n'，預設'n'
+ * @param {String} [opt.modeEditUsers='n'] 輸入使用者頁載入時是否為編輯模式，可選'y'、'n'或'for:grups'(只能改所屬群組)，預設'n'
+ * @param {Number|String} [opt.widthTargetId=''] 輸入管理對象頁之名稱欄欄寬，為正數或正數字串，空字串為用前端預設欄寬，預設''。下列各欄寬同此
+ * @param {Number|String} [opt.widthTargetDescription=''] 輸入管理對象頁之說明欄欄寬，預設''
+ * @param {Number|String} [opt.widthPemisName=''] 輸入權限頁之名稱欄欄寬，預設''
+ * @param {Number|String} [opt.widthPemisDescription=''] 輸入權限頁之說明欄欄寬，預設''
+ * @param {Number|String} [opt.widthGrupsName=''] 輸入群組頁之名稱欄欄寬，預設''
+ * @param {Number|String} [opt.widthGrupsDescription=''] 輸入群組頁之說明欄欄寬，預設''
+ * @param {Number|String} [opt.widthUsersName=''] 輸入使用者頁之名稱欄欄寬，預設''
+ * @param {Number|String} [opt.widthUsersEmail=''] 輸入使用者頁之電子郵件欄欄寬，預設''
+ * @param {Number|String} [opt.widthUsersDescription=''] 輸入使用者頁之說明欄欄寬，預設''
  * @param {String} [opt.mappingBy='id'] 輸入外部系統識別使用者token後所提供之資料物件，與權限系統之使用者資料物件，兩者間查找之對應欄位，可選'id'、'email'、'name'，未給時為'id'，給了而非此三者則於建構時拋錯，預設'id'。對應鍵須能唯一指出使用者：mappingBy為'email'或'name'時，外部同步(syncAndReplaceTabs)users之有效(isActive為'y')列，該欄位須為非空字串且與本批及其他from之有效列皆不重複(違規整批拒收invalidRows)；登入查找以對應鍵於權限系統users命中多於1筆有效使用者時一律拒絕(ambiguousUserFromPerm)，不取首筆；mappingBy為'id'(預設)時，後台列(from為空)以其id對應外部token使用者之id，外部同步列(from非空)則以其來源鍵srcKey對應(外部列之id為本系統配發之內部主鍵，不是登入識別；升版前同步寫入、尚無srcKey之舊外部列在首次匯入補上srcKey前暫以id對應)，並防止撞值(登入識別值須跨全表唯一，不論isActive、含他來源外部列；不同外部系統之使用者id碰撞常見而非同一人，已停用者之token不得對到他來源之有效列)：外部同步(syncAndReplaceTabs)批次內任一列之srcKey等於他來源任一既有列之登入識別值(後台列id、他來源外部列srcKey)時整批拒收(loginIdCollision，零寫入，請部署方改用可唯一對應之鍵，如以email對應並將mappingBy設為'email')、後台存檔(updateUsers)新增或改變之後台列id撞到任一外部列srcKey時整次拒收(loginIdCollision，零變更)，登入時若命中多於1筆(不論有效與否)則拒絕(ambiguousUserFromPerm)、恰命中1筆但已停用視同查無(cannotGetUserFromPerm)；mappingBy為'id'時getPermUserInfor之userId亦依此對應解析(外部列傳其srcKey、後台列傳id，不是內部id；命中多筆拒絕ambiguousUserFromPerm)，'email'／'name'時userId仍為perm內部id；升版前既有之跨來源重複srcKey歷史資料不阻擋存檔，但登入一律拒絕，請依README Upgrade Notes盤點處置
- * @param {Boolean} [opt.cascadeRename=true] 輸入群組、權限改名時是否連帶更新引用它之授權字串(users.cgrups、grups.cpemis)，預設true。改名以主鍵id判定(同id異名)，後台整表儲存與外部同步(同一from內)皆適用，於同一次寫入內改寫並可能寫入外部來源之users列之cgrups；給false則不連帶(引用成為懸空，視同引用查無對象而收嚴並於頁面提示)。群組、權限、標的被刪除時之引用連帶清理(users.cgrups、grups.cpemis、pemis.crules)不受此設定影響
- * @param {String} [opt.lockExternalRows='y'] 輸入後台是否不得改外部列(from為非空字串，即經syncAndReplaceTabs由外部來源同步之列)，可選'y'或'n'，預設'y'。'y'時伺服端強制：後台新增列from須為空字串、外部列不可刪除、不可改from、身分/結構欄(指派欄與順序以外之欄位)不可改，違規整次拒收(saveFromNotAllowed／saveExternalRowChanged)；授權指派欄(users.cgrups、grups.cpemis、pemis.crules)後台可寫，但須附載入基準(用戶端自動附帶)，無基準者拒收(saveBaselineRequired)；外部列之order由外部擁有、後台儲存不重編。給'n'回到舊行為(僅保留from須為字串之檢查)。升版後既有庫中from為非空字串之列即視為外部列而唯讀，請先以g_fixFromType.mjs／g_purgeFrom.mjs盤點(見README Upgrade Notes)
+ * @param {Boolean|String} [opt.cascadeRename=true] 輸入群組、權限改名時是否連帶更新引用它之授權字串(users.cgrups、grups.cpemis)，可給布林值或'y'、'n'，預設true。改名以主鍵id判定(同id異名)，後台整表儲存與外部同步(同一from內)皆適用，於同一次寫入內改寫並可能寫入外部來源之users列之cgrups；給false或'n'則不連帶(引用成為懸空，視同引用查無對象而收嚴並於頁面提示)。群組、權限、標的被刪除時之引用連帶清理(users.cgrups、grups.cpemis、pemis.crules)不受此設定影響
+ * @param {Boolean|String} [opt.lockExternalRows='y'] 輸入後台是否不得改外部列(from為非空字串，即經syncAndReplaceTabs由外部來源同步之列)，可給'y'、'n'或布林值，預設'y'。'y'時伺服端強制：後台新增列from須為空字串、外部列不可刪除、不可改from、身分/結構欄(指派欄與順序以外之欄位)不可改，違規整次拒收(saveFromNotAllowed／saveExternalRowChanged)；授權指派欄(users.cgrups、grups.cpemis、pemis.crules)後台可寫，但須附載入基準(用戶端自動附帶)，無基準者拒收(saveBaselineRequired)；外部列之order由外部擁有、後台儲存不重編。給'n'或false回到舊行為(僅保留from須為字串之檢查)。升版後既有庫中from為非空字串之列即視為外部列而唯讀，請先以g_fixFromType.mjs／g_purgeFrom.mjs盤點(見README Upgrade Notes)
  * @param {Integer} [opt.checkTimeoutMs=10000] 輸入三個注入函數(getUserByToken、verifyClientUser、verifyAppUser)每次呼叫之時限，單位毫秒，為1至2147483647之整數，未給或無效時為10000，逾時視同查無使用者或未通過；同一值亦作為w-serv-hapi身分檢查之時限，預設10000
- * @param {String} [opt.logFd='./logs'] 輸入log紀錄儲存位置字串，預設'./logs'
+ * @param {String} [opt.logFd='./logs'] 輸入log紀錄儲存位置字串，寫入log與統計頁讀取皆用此資料夾，給了而無效(空字串、非字串等)則於建構時拋錯，預設'./logs'
  * @param {String} [opt.logInterval='hr'] 輸入log紀錄檔案拆檔時長字串，可選'hr'或'day'，預設'hr'
  * @param {Integer} [opt.logNumKeep=null] 輸入log檔保留數上限，為1至1000000000之整數，數字字串亦可，給了而無效則於建構時拋錯，超出者自最舊刪除，未給採w-syslog預設(hr模式365*24、day模式365)，預設null
+ * @param {Boolean|String} [opt.staEventMock=false] 輸入統計頁是否顯示固定之示範資料，可選false、true或'many'(事件種類較多之示範資料)，供測試與示範用，預設false
+ * @param {Boolean} [opt.debug=false] 輸入是否於選項給了而無效、改用預設值時提示，預設false
+ * @param {Function} [opt.funLog=console.warn] 輸入接收上述提示之函數，預設console.warn
  * @returns {Object} 回傳w-serv-hapi之WServHapiServer事件物件，可監聽error事件；另提供ready函數(回傳promise，啟動成功resolve為hapi伺服器實體，失敗如埠被占用時reject)、stop函數(釋放資料同步等下游資源後停止伺服器)、getServer函數與getInstWConverServer函數。資料通道之表操作只開放select(新增、修改、刪除一律經updateTargets等函數)；設定錯誤(含已移除之opt鍵)於建構時同步拋出並記srLog
  * @example
  *
@@ -229,9 +269,10 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
     }
 
 
-    //rd, opt 之讀取函數(wsemi getOptReader: 只讀自有鍵、每鍵只取一次, 跨套件規格〈輸入參數之檢測機制〉V4 / V11): 給了而無效即拋固定訊息之鍵(serverPort、mappingBy; logNumKeep 於 srLog.mjs)與 checkTimeoutMs 由此讀取,
-    //訊息為 'invalid opt.<鍵>: must be <允許之值>', 不帶輸入值; undefined、null 為未給, 空字串為給了. 先於 srLogInit 檢查: 設定錯誤時不建立 log 檔、不開資料庫(規則帳本 R-OPT-01, ADR-054)
-    let rd = getOptReader('w-web-perm', opt)
+    //rd, opt 之讀取函數(wsemi getOptReader: 只讀自有鍵、每鍵只取一次, 跨套件規格〈輸入參數之檢測機制〉V4 / V11), opt 之全部鍵皆由此讀取(規則帳本 R-OPT-01, ADR-054):
+    //- 給了而無效即拋固定訊息之鍵: serverPort、mappingBy、logFd(logNumKeep 於 srLog.mjs), 訊息為 'invalid opt.<鍵>: must be <允許之值>', 不帶輸入值; undefined、null 為未給, 空字串為給了. 先於 srLogInit 檢查: 設定錯誤時不建立 log 檔、不開資料庫
+    //- 其餘之鍵給了而無效者用預設值, opt.debug 為 true 時各提示一次(可交 opt.funLog), 提示亦不帶輸入值
+    let rd = getOptReader('w-web-perm', opt, { known: OPT_KEYS })
 
 
     //serverPort, 給了而非 1 至 65535 之整數(數字字串亦可)即拋錯(同 w-web-api、w-web-sso), 不靜默改用預設埠; 0 亦拒: w-serv-hapi 之 port 不收 0, 收下會改聽另一個埠
@@ -242,20 +283,16 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
     let checkTimeoutMs = rd.int('checkTimeoutMs', 10000, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')
 
 
-    //webName
-    let webName = get(opt, 'webName', {})
-
-
-    //webDescription
-    let webDescription = get(opt, 'webDescription', {})
+    //logFd, log 資料夾: 給了而無效(空字串、非字串等)即拋錯, 不靜默改寫到別處; 只在此讀一次, 寫 log(srLog)與讀 log(統計)用同一值
+    let logFd = rd.strictPath('logFd', './logs')
 
 
     //webLogo
-    let webLogo = get(opt, 'webLogo', '')
+    let webLogo = rd('webLogo', '', isstr, 'a string', `''`)
 
 
     //subfolder
-    let subfolder = get(opt, 'subfolder', '')
+    let subfolder = rd('subfolder', '', isstr, 'a string', `''`)
     if (isestr(subfolder)) {
         if (strright(subfolder, 1) === '/') { //右邊不需要給「/」
             subfolder = strdelright(subfolder, 1)
@@ -267,30 +304,32 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
 
 
     //urlRedirect
-    let urlRedirect = get(opt, 'urlRedirect', '')
+    let urlRedirect = rd('urlRedirect', '', isstr, 'a string', `''`)
     // console.log('urlRedirect', urlRedirect)
 
 
-    //params
-    let showLanguage = get(opt, 'showLanguage', 'n')
-    let language = get(opt, 'language', 'eng')
-    let showModeEditTargets = get(opt, 'showModeEditTargets', 'n')
-    let showModeEditPemis = get(opt, 'showModeEditPemis', 'n')
-    let showModeEditGrups = get(opt, 'showModeEditGrups', 'n')
-    let showModeEditUsers = get(opt, 'showModeEditUsers', 'n')
-    let modeEditTargets = get(opt, 'modeEditTargets', 'n')
-    let modeEditPemis = get(opt, 'modeEditPemis', 'n')
-    let modeEditGrups = get(opt, 'modeEditGrups', 'n')
-    let modeEditUsers = get(opt, 'modeEditUsers', 'n')
-    let widthTargetId = get(opt, 'widthTargetId', '')
-    let widthTargetDescription = get(opt, 'widthTargetDescription', '')
-    let widthPemisName = get(opt, 'widthPemisName', '')
-    let widthPemisDescription = get(opt, 'widthPemisDescription', '')
-    let widthGrupsName = get(opt, 'widthGrupsName', '')
-    let widthGrupsDescription = get(opt, 'widthGrupsDescription', '')
-    let widthUsersName = get(opt, 'widthUsersName', '')
-    let widthUsersEmail = get(opt, 'widthUsersEmail', '')
-    let widthUsersDescription = get(opt, 'widthUsersDescription', '')
+    //params, y/n 旗標給了而非所列值者取 'n'(收嚴), 欄寬原樣轉給前端(空字串為由前端取其預設欄寬)
+    let readYn = (key, more = []) => rd.enum(key, 'n', ['y', 'n', ...more])
+    let readWidth = (key) => rd(key, '', (v) => v === '' || isenum(v, { use: 'positive' }), 'a positive number', `''`)
+    let showLanguage = readYn('showLanguage')
+    let language = rd.enum('language', 'eng', ['eng', 'cht'])
+    let showModeEditTargets = readYn('showModeEditTargets')
+    let showModeEditPemis = readYn('showModeEditPemis')
+    let showModeEditGrups = readYn('showModeEditGrups')
+    let showModeEditUsers = readYn('showModeEditUsers')
+    let modeEditTargets = readYn('modeEditTargets')
+    let modeEditPemis = readYn('modeEditPemis')
+    let modeEditGrups = readYn('modeEditGrups')
+    let modeEditUsers = readYn('modeEditUsers', ['for:grups'])
+    let widthTargetId = readWidth('widthTargetId')
+    let widthTargetDescription = readWidth('widthTargetDescription')
+    let widthPemisName = readWidth('widthPemisName')
+    let widthPemisDescription = readWidth('widthPemisDescription')
+    let widthGrupsName = readWidth('widthGrupsName')
+    let widthGrupsDescription = readWidth('widthGrupsDescription')
+    let widthUsersName = readWidth('widthUsersName')
+    let widthUsersEmail = readWidth('widthUsersEmail')
+    let widthUsersDescription = readWidth('widthUsersDescription')
 
 
     //mappingBy, 決定以哪一欄認人: 給了而非三者之一即拋錯, 不靜默改用 'id'(R-OPT-01)
@@ -298,24 +337,28 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
     // console.log('mappingBy', mappingBy)
 
 
-    //cascadeRename, 群組／權限改名時是否連帶更新引用它之授權字串(預設 true; 僅 false 關閉; 刪除連帶清理不受此設定影響, R-REF-CASCADE-01)
-    let cascadeRename = get(opt, 'cascadeRename', true) !== false
+    //readOn, 預設開啟之開關: 'y' 或 true 為開, 'n' 或 false 為關, 其餘(給了而無效)取預設之開
+    let readOn = (key, def) => ['y', true].includes(rd.enum(key, def, ['y', 'n', true, false]))
 
 
-    //lockExternalRows, 後台是否不得改外部列(from 為非空字串者)之身分／結構欄、不得刪除與複製繼承 from(預設 true; 僅 'n' 或 false 關閉, 回到舊行為; F-23, R-EXT-OWN-01, ADR-037)
-    let lockExternalRows = !(get(opt, 'lockExternalRows', 'y') === 'n' || get(opt, 'lockExternalRows', 'y') === false)
+    //cascadeRename, 群組／權限改名時是否連帶更新引用它之授權字串(刪除連帶清理不受此設定影響, R-REF-CASCADE-01)
+    let cascadeRename = readOn('cascadeRename', true)
 
 
-    //kpLangExt
-    let kpLangExt = get(opt, 'kpLangExt', null)
+    //lockExternalRows, 後台是否不得改外部列(from 為非空字串者)之身分／結構欄、不得刪除與複製繼承 from(關閉則回到舊行為; F-23, R-EXT-OWN-01, ADR-037)
+    let lockExternalRows = readOn('lockExternalRows', 'y')
 
 
-    //kpLang
-    let kpLang = procLang({ kpLangExt, webName, webDescription })
+    //staEventMock, 統計頁是否顯示固定之示範資料(供 e2e 標準圖穩定用)
+    let staEventMock = rd.enum('staEventMock', false, [false, true, 'many'])
 
 
-    //srLog
-    let srLog = srLogInit(opt)
+    //kpLang, webName、webDescription、kpLangExt 之有效性於 procLang 檢查並提示
+    let kpLang = procLang({ webName: rd.read('webName'), webDescription: rd.read('webDescription'), kpLangExt: rd.read('kpLangExt'), debug: rd.debug, funLog: rd.funLog })
+
+
+    //srLog, logInterval、logNumKeep 之有效性於 srLogInit 檢查
+    let srLog = srLogInit({ logFd, logInterval: rd.read('logInterval'), logNumKeep: rd.read('logNumKeep'), debug: rd.debug, funLog: rd.funLog })
 
 
     //w-serv-orm 1.1.9 已移除之設定鍵(useCheckUser / getUserById / useExcludeWhenNotAdmin): 給予 undefined、null、false 以外之值即拋錯(fail-fast, ADR-026; 規則帳本 R-ORM-03),
@@ -387,12 +430,8 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
     let pc = procCore(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, lockSave, mappingBy, cascadeRename, lockExternalRows }) //mappingBy 供 users 整表寫入的對應鍵檢查(R-PRINCIPLE-00 適用表 h); cascadeRename 供群組／權限改名之引用級聯(適用表 m); lockExternalRows 供後台對外部列之守門(F-23)
 
 
-    //procStaInfor: 統計資訊, fdLog 對齊 srLog 使用同一目錄(讀 settings.logFd, fallback 邏輯同 srLog.mjs); mock 由 settings.staEventMock 注入(e2e 統計圖穩定用)
-    let logFd = get(opt, 'logFd', '')
-    if (!isestr(logFd)) {
-        logFd = './logs'
-    }
-    let psi = procStaInfor({ fdLog: logFd, mock: get(opt, 'staEventMock', false), srLog })
+    //procStaInfor: 統計資訊, fdLog 與 srLog 為同一目錄
+    let psi = procStaInfor({ fdLog: logFd, mock: staEventMock, srLog })
 
 
     //getWebInfor
@@ -826,18 +865,20 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
 
     //requireEditable: 畫面為唯讀者, 後端亦拒絕由畫面呼叫之對應更新函數(R-EDITMODE-01, ADR-054): 能送出該函數之畫面皆唯讀(判準 editMode.mjs, 與前端 LayoutContent*.vue 之條件相同)即 reject 固定語系鍵 saveTableReadOnly、零寫入.
     //於 requireAdmin 之後呼叫(先驗身分, 非系統管理者之回應不因設定而異); 外部同步 /syncAndReplaceTabs 與維護工具不經此處, 不受影響
-    let isFuncEditable = createFuncEditable({
+    let getFuncEdit = createFuncEditable({
         targets: { showMode: showModeEditTargets, mode: modeEditTargets },
         pemis: { showMode: showModeEditPemis, mode: modeEditPemis },
         grups: { showMode: showModeEditGrups, mode: modeEditGrups },
         users: { showMode: showModeEditUsers, mode: modeEditUsers },
     })
+    //通過者回傳只採納之欄位名陣列(null 為採納全部): 該表自己之頁唯讀而由他頁之對話框送出者(及使用者頁為 'for:grups' 者)只採納該對話框所能改之指派欄, 其餘以資料庫現值為準
     let requireEditable = async (userId, funcName) => {
-        if (!isFuncEditable(funcName)) {
+        let { editable, pickKeys } = getFuncEdit(funcName)
+        if (!editable) {
             srLog.error({ event: 'requireEditable-error', msg: 'saveTableReadOnly', funcName, userId })
             return Promise.reject('saveTableReadOnly')
         }
-        return true
+        return pickKeys
     }
 
 
@@ -952,12 +993,14 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
             throw new Error(`invalid fpEntryIn`)
         }
         let fpEntryOut = path.resolve(pathStaticFiles, fnEntryOut)
-        let c = fs.readFileSync(fpEntryIn, 'utf8')
+        let c = chkFsResult(fsReadText(fpEntryIn), 'can not read entry')
         c = replace(c, '/mperm/', '{sfd}/') //方法同genEntry
         c = replace(c, '{sfd}', subfolder)
         c = replace(c, '{urlRedirect}', urlRedirect)
         c = replace(c, '{language}', language)
-        fs.writeFileSync(fpEntryOut, c, 'utf8')
+        if (fsReadText(fpEntryOut).success !== c) { //內容與現檔相同者不重寫
+            chkFsResult(fsWriteTextAtomic(fpEntryOut, c), 'can not write entry') //先寫同夾暫存檔再改名: 失敗時現檔不變, 不留空檔或半份檔
+        }
     }
     catch (err) {
         console.log('generate entry error', getDiagBriefErr(err))
@@ -1451,17 +1494,14 @@ function WWebPerm(WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser
             },
             updateGrups: async (userId, rows, opt) => {
                 await requireAdmin(userId, 'updateGrups')
-                await requireEditable(userId, 'updateGrups')
-                return await pc.updateGrups(userId, rows, opt)
+                let pickKeysOnly = await requireEditable(userId, 'updateGrups')
+                return await pc.updateGrups(userId, rows, opt, { pickKeysOnly })
             },
-            //updateUsers, modeEditUsers='for:grups' 時 API 與 UI 一致只採納既有使用者之 cgrups 變更, 身分欄/新增/刪除/順序以資料庫為準
             updateUsers: async (userId, rows, optClient) => {
                 await requireAdmin(userId, 'updateUsers')
-                await requireEditable(userId, 'updateUsers')
+                let pickKeysOnly = await requireEditable(userId, 'updateUsers')
                 let opt = pickClientOpt(optClient)
-                if (modeEditUsers === 'for:grups') {
-                    opt.pickKeysOnly = ['cgrups']
-                }
+                opt.pickKeysOnly = pickKeysOnly //伺服端設定, 於過濾用戶端 opt 之後才加
                 return await pc.updateUsers(userId, rows, opt)
             },
 

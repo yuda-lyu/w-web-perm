@@ -28,7 +28,7 @@
  *
  */
 function getOwn(o, k, def) {
-    if (o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)) {
+    if (o !== null && typeof o === 'object' && Object.hasOwn(o, k)) {
         return o[k]
     }
     return def

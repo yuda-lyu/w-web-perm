@@ -20,6 +20,7 @@ import { isDeepStrictEqual } from 'util'
 import getDb from 'w-serv-orm/src/getDb.mjs'
 import now2strp from 'wsemi/src/now2strp.mjs'
 import delay from 'wsemi/src/delay.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import auditRefs from '../../src/js/refAudit.mjs'
 import { TABLE_ORDER, auditFrom, planFixFromType, planPurgeChain } from '../../src/js/fromAudit.mjs'
 
@@ -50,7 +51,7 @@ const ERR_TXT = {
 
 let arr = (v) => (Array.isArray(v) ? v : [])
 let j = (v) => JSON.stringify(v)
-let msgOf = (err) => (err && err.message ? err.message : String(err))
+let msgOf = (err) => getErrorMessage(err)
 let strCmp = (a, b) => (a < b ? -1 : (a > b ? 1 : 0))
 let sortById = (rows) => arr(rows).slice().sort((a, b) => strCmp(String(a !== null && typeof a === 'object' ? a.id : ''), String(b !== null && typeof b === 'object' ? b.id : '')))
 let rowId = (r) => (r !== null && typeof r === 'object' ? r.id : undefined)

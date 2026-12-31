@@ -97,4 +97,68 @@ describe('lockSave (後端清單儲存雙擊防護, ADR-025)', function() {
         assert.strict.equal(await r1, 'ok')
     })
 
+    //占位以 checkWithSet 之回傳判定, 不以拒絕文字判斷: fn 之 reject 不論內容一律原樣傳出
+    it('UNIT-LS-006 fn 以「與占位衝突相同之文字」拒絕時照原樣傳出, 不改寫為 saveInProgress; 其後可再執行', async function() {
+        for (let msg of ['setWithFree: key in use: updateUsersList:id-admin', 'saveInProgress']) {
+            let err = null
+            await lockSave('updateUsersList', 'id-admin', () => Promise.reject(msg)).catch((e) => {
+                err = e
+            })
+            assert.strict.equal(err, msg)
+        }
+        assert.strict.equal(await lockSave('updateUsersList', 'id-admin', async () => 'again'), 'again')
+    })
+
+    it('UNIT-LS-007 同一操作者同一操作併發 100 次 → 恰 1 次執行, 其餘 99 次皆 saveInProgress; 完成後可再執行', async function() {
+        let d = deferred()
+        let n = 0
+        let rs = []
+        for (let i = 0; i < 100; i++) {
+            rs.push(lockSave('updateUsersList', 'id-admin', () => {
+                n++
+                return d.p
+            }).then((r) => ['ok', r], (e) => ['err', e]))
+        }
+        d.resolve('done')
+        rs = await Promise.all(rs)
+        assert.strict.equal(n, 1)
+        assert.strict.deepEqual(rs[0], ['ok', 'done'], '先到者執行')
+        assert.strict.equal(rs.filter(([s, v]) => s === 'err' && v === 'saveInProgress').length, 99)
+        assert.strict.equal(await lockSave('updateUsersList', 'id-admin', async () => 'again'), 'again')
+    })
+
+    it('UNIT-LS-008 fn 同步拋錯與執行中途拋錯: 原錯誤物件原樣傳出, 占位隨即釋放', async function() {
+        let e1 = new Error('sync')
+        let e2 = new Error('async')
+        for (let [fn, want] of [[() => {
+            throw e1
+        }, e1], [async () => {
+            await Promise.resolve()
+            throw e2
+        }, e2]]) {
+            let err = null
+            await lockSave('updateIpsList', 'id-admin', fn).catch((e) => {
+                err = e
+            })
+            assert.strict.ok(err === want, '須為同一個錯誤物件')
+            assert.strict.equal(await lockSave('updateIpsList', 'id-admin', async () => 'free'), 'free')
+        }
+    })
+
+    it('UNIT-LS-009 同鍵重入(fn 內再以同鍵呼叫) → 內層拒絕 saveInProgress, 外層照常完成, 且內層之拒絕不釋放外層之占位', async function() {
+        let inner = null
+        let third = null
+        let r = await lockSave('updateIpsList', 'id-admin', async () => {
+            await lockSave('updateIpsList', 'id-admin', async () => 'inner').catch((e) => {
+                inner = e
+            })
+            await lockSave('updateIpsList', 'id-admin', async () => 'third').catch((e) => {
+                third = e
+            })
+            return 'outer'
+        })
+        assert.strict.deepEqual([inner, third, r], ['saveInProgress', 'saveInProgress', 'outer'])
+        assert.strict.equal(await lockSave('updateIpsList', 'id-admin', async () => 'free'), 'free')
+    })
+
 })

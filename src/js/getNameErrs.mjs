@@ -1,6 +1,7 @@
 import eachOwn from './eachOwn.mjs'
 import findTouchedDup from './findTouchedDup.mjs'
 import getPropKey from './getPropKey.mjs'
+import toId from './toId.mjs'
 import { isExternalRow } from './externalRows.mjs'
 
 
@@ -67,7 +68,8 @@ function getNameErrs(rowsNew0, rowsOld0, key = 'name', opt = {}) {
             return []
         }
         return rows.map((r) => {
-            return (isRow(r) && typeof r.id === 'number' && Number.isFinite(r.id)) ? { ...r, id: String(r.id) } : r
+            let id = toId(isRow(r) ? r.id : undefined)
+            return (id !== null && id !== r.id) ? { ...r, id } : r
         })
     }
     let rowsNew = normIds(rowsNew0)

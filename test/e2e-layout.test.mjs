@@ -14,7 +14,7 @@
 import fs from 'fs'
 import assert from 'assert'
 import { startServersOnce, cleanup, launchBrowser, openApp, setLang, captureStableWithBox, waitUntilExist, assertBaselineMatch, restartBackend, genTempSettings, clickNavItem, SEL_NAV, navBtn, waitNavSettled, waitStaLegendSettled, assertStaLegendLayout } from './tools/e2e-setup.mjs'
-import { runBaselineCase, createBaselineGate } from './tools/e2eLib.mjs'
+import { runBaselineCase, createBaselineGate, LAUNCH_HOOK_TIMEOUT_MS } from './tools/e2eLib.mjs'
 
 const PICS_DIR = './test/pics/layout'
 const LANGS = ['eng', 'cht']
@@ -286,7 +286,7 @@ else {
         describe(`e2e-layout (${lang})`, function() {
             this.timeout(240000)
             before(async function() {
-                this.timeout(200000)
+                this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
                 await startServersOnce()
             })
             //per-case fresh browser、後端設定切換與還原、語意斷言（主）與像素比對（補）皆由 runCase 負責（與產製端同一管線）

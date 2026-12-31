@@ -6,6 +6,8 @@
 //  匯出檔內容 { users, grups, pemis, targets }(各為列陣列, 如以資料通道 select 之結果或 g_backupDb.mjs 之備份整理而得)。
 //  --json       輸出結構化結果 { items, counts, changes, badJson, unnamed, unsafe, noId, widen }(供其他工具), 省略則輸出文字報告.
 //  --clean-out  把「清理後之引用端列」(僅變更者之主鍵 id 與新字串)寫成 json 供審閱: { users: [{ id, cgrups }], grups: [{ id, cpemis }], pemis: [{ id, crules }] }.
+//               該檔不得已存在(先移走或換一個檔名), 亦不得為匯出檔本身; 寫成 --clean-out=<檔> 亦可.
+//  離開碼: 0 已輸出報告(不論有無懸空引用); 1 匯出檔讀取失敗、沒有資料或寫檔失敗; 2 引數有誤(含 --clean-out 之檔已存在).
 //
 //報告內容:
 //  1. 懸空引用清單(users.cgrups 引用不存在之群組名、grups.cpemis 引用不存在之權限名、pemis.crules 引用不存在之管控對象 id): 逐引用端列出被引用之名稱、isActive、mode 與對授權之影響.
@@ -16,9 +18,14 @@
 //
 //清理由 g_authRefsClean.mjs 執行(預設只列不改, 加 --apply 才寫入; 寫入前備份); 解析與改寫邏輯同 src/js/refAudit.mjs(改寫經 src/js/refCascade.mjs 之 rewriteRefs).
 
-import fs from 'fs'
 import path from 'path'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import fsIsSameFile from 'wsemi/src/fsIsSameFile.mjs'
+import fsGetEntryKind from 'wsemi/src/fsGetEntryKind.mjs'
+import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import isMain from './isMain.mjs'
+import readExport, { splitArgs } from './readExport.mjs'
 import auditRefs, { EFFECT } from '../../src/js/refAudit.mjs'
 
 
@@ -133,63 +140,40 @@ function formatReport(rp, opt = {}) {
 }
 
 
-/**
- * 兩個路徑是否指向同一個檔案(供 --clean-out 不得覆寫輸入檔之判定): 先比解析後之絕對路徑(僅 Windows 不分大小寫; 其他平台大小寫敏感, 僅大小寫不同者可為不同檔),
- * 兩者皆已存在時再比實際路徑(realpath: 解開符號連結與父目錄別名; 檔案系統不提供可用 inode 時仍能辨識符號連結別名), 最後以 inode 與 dev 判定硬連結
- *
- * @param {String} fpA 路徑 A
- * @param {String} fpB 路徑 B
- * @param {Function} [statFn=fs.statSync] 輸入取得檔案資訊之函數(單元測試用,簽章同 fs.statSync)
- * @param {String} [platform=process.platform] 輸入平台字串(單元測試用), 'win32' 時路徑字串比對不分大小寫
- * @returns {Boolean} 回傳是否為同一檔
- */
-function isSameFile(fpA, fpB, statFn = fs.statSync, platform = process.platform) {
-    let norm = (p) => (platform === 'win32' ? p.toLowerCase() : p)
-    let same = norm(path.resolve(fpA)) === norm(path.resolve(fpB))
-    if (!same && fs.existsSync(fpB) && fs.existsSync(fpA)) {
-        same = norm(fs.realpathSync.native(fpA)) === norm(fs.realpathSync.native(fpB))
-        if (!same) {
-            //須以 bigint 取 inode: Number 只有 53 位元精度, NTFS 檔案識別碼(序號<<48|記錄號)超過 2**53 時, 相鄰記錄之不同檔會得到相同 Number 而被誤判為同一檔(perm-run01 範圍三, RA-037 偶發失敗之根因)
-            let a = statFn(fpA, { bigint: true })
-            let b = statFn(fpB, { bigint: true })
-            same = a.ino !== 0n && a.ino === b.ino && a.dev === b.dev
-        }
-    }
-    return same
-}
-
-
 //CLI
 if (isMain(import.meta.url)) {
-    let args = process.argv.slice(2)
+    let args = splitArgs(process.argv.slice(2), ['--clean-out'])
     let iOut = args.indexOf('--clean-out')
     let cleanOut = (iOut >= 0) ? args[iOut + 1] : undefined
     let fp = args.find((a, k) => !a.startsWith('--') && !(iOut >= 0 && k === iOut + 1))
-    if (!fp || (iOut >= 0 && (cleanOut === undefined || cleanOut.startsWith('--')))) {
+    if (!fp || (iOut >= 0 && (cleanOut === undefined || cleanOut === '' || cleanOut.startsWith('--')))) {
         console.log('用法: node server/tools/authRefsAudit.mjs <匯出檔.json> [--json] [--clean-out <檔>]')
         process.exit(2)
     }
-    //輸出不得覆寫輸入(同一檔; 以解析後之絕對路徑與已存在檔之 inode 判定): --clean-out 只含變更列之 id 與引用欄位, 覆寫匯出檔會使其遺失其餘列與欄位
+    //輸出不得覆寫輸入(同一檔, 含經連結或硬連結之別名; 無法判定者亦拒絕), 亦不得覆寫其他既有檔: --clean-out 只含變更列之 id 與引用欄位, 覆寫匯出檔會使其遺失其餘列與欄位
     if (cleanOut !== undefined) {
-        if (isSameFile(fp, cleanOut)) {
+        if (fsIsSameFile(fp, cleanOut, { whenUnknown: true, missingByPath: true })) {
             console.error('失敗: --clean-out 不得與輸入匯出檔為同一檔(會覆寫原匯出檔)')
+            process.exit(2)
+        }
+        if (fsGetEntryKind(cleanOut).success !== 'none') {
+            console.error(`失敗: --clean-out 之檔案已存在(或無法確認其狀態), 請先移走該檔或換一個檔名: ${path.basename(cleanOut)}`)
             process.exit(2)
         }
     }
     try {
-        let data = JSON.parse(fs.readFileSync(fp, 'utf8'))
-        let rp = buildReport(data)
+        let rp = buildReport(readExport(fp))
         console.log(args.includes('--json') ? JSON.stringify(rp, null, 1) : formatReport(rp))
         if (cleanOut !== undefined) {
-            fs.writeFileSync(cleanOut, JSON.stringify(cleanOutOf(rp.changes), null, 1), 'utf8')
+            chkFsResult(fsWriteTextAtomic(cleanOut, JSON.stringify(cleanOutOf(rp.changes), null, 1)), `無法寫出 --clean-out 之檔案: ${path.basename(cleanOut)}`)
             console.error(`已寫入清理後之引用端列(僅變更者): ${cleanOut}`) //stderr: 不污染 --json 之 stdout
         }
     }
     catch (err) {
-        console.error(`失敗: ${err && err.message ? err.message : err}`)
+        console.error(`失敗: ${getErrorMessage(err)}`)
         process.exitCode = 1
     }
 }
 
 
-export { buildReport, formatReport, cleanOutOf, isSameFile }
+export { buildReport, formatReport, cleanOutOf }

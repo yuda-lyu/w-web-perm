@@ -22,8 +22,10 @@ A web service for permissions.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WWebPerm | WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser, [opt], [opt.serverPort], [opt.webName], [opt.webDescription], [opt.webLogo], [opt.subfolder], [opt.urlRedirect], [opt.mappingBy], [opt.cascadeRename], [opt.lockExternalRows], [opt.checkTimeoutMs], [opt.logFd], [opt.logInterval], [opt.logNumKeep] | 權限伺服器 |
+| WWebPerm | WOrm, url, db, getUserByToken, verifyClientUser, verifyAppUser, [opt], [opt.serverPort], [opt.webName], [opt.webDescription], [opt.kpLangExt], [opt.webLogo], [opt.subfolder], [opt.urlRedirect], [opt.language], [opt.showLanguage], [opt.showModeEditTargets], [opt.showModeEditPemis], [opt.showModeEditGrups], [opt.showModeEditUsers], [opt.modeEditTargets], [opt.modeEditPemis], [opt.modeEditGrups], [opt.modeEditUsers], [opt.widthTargetId], [opt.widthTargetDescription], [opt.widthPemisName], [opt.widthPemisDescription], [opt.widthGrupsName], [opt.widthGrupsDescription], [opt.widthUsersName], [opt.widthUsersEmail], [opt.widthUsersDescription], [opt.mappingBy], [opt.cascadeRename], [opt.lockExternalRows], [opt.checkTimeoutMs], [opt.logFd], [opt.logInterval], [opt.logNumKeep], [opt.staEventMock], [opt.debug], [opt.funLog] | 權限伺服器 |
+| getPerm | url, tokenTar, [opt], [opt.funConvertPerm] | 以使用者之 token 向權限伺服器取得其權限資料 |
 | getPermUserInfor | url, tokenSelf, userIdTar, [opt], [opt.funConvertPerm] | 由外部應用(node端)查詢指定使用者之權限資訊 |
+| perm |  | 建立權限查詢物件, 供外部系統(瀏覽器或 Node.js)連線取得一位使用者之權限, 其後於本地判斷標的是否啟用 |
 
 <!-- wpt:api:end -->
 
@@ -159,12 +161,24 @@ console.log(getDiagShape(r), getDiagShape(r.rules))
 | `serverPort` | `11006` | 1 到 65535 之整數,數字字串亦可 | 建構時拋 `invalid opt.serverPort: must be an integer from 1 to 65535` |
 | `mappingBy` | `'id'` | `'id'`、`'email'`、`'name'` | 建構時拋 `invalid opt.mappingBy: must be one of 'id', 'email', 'name'` |
 | `logNumKeep` | 不給(採 w-syslog 預設) | 1 到 1000000000 之整數,數字字串亦可;空字串視為未給 | 建構時拋 `invalid opt.logNumKeep: must be an integer from 1 to 1000000000` |
+| `logFd` | `'./logs'` | 日誌資料夾路徑,為非空字串 | 建構時拋 `invalid opt.logFd: must be a non-empty string` |
+| `logInterval` | `'hr'` | `'hr'`、`'day'` | 改用預設 |
+| `language` | `'eng'` | `'eng'`、`'cht'` | 改用預設 |
+| `subfolder`、`urlRedirect`、`webLogo` | `''` | 字串,空字串亦有效 | 改用預設 |
+| `webName`、`webDescription` | 不給 | 以語系為鍵之物件,如 `{ eng: 'Permission Service', cht: '權限管理系統' }` | 視為未給 |
+| `kpLangExt` | 不給 | 以語系為鍵、各值為物件者,如 `{ eng: { … }, cht: { … } }` | 整體無效者視為未給;某語系之值不是物件(如 `null`)者只略過該語系 |
+| `cascadeRename` | `true` | `true`、`false`、`'y'`、`'n'` | 改用預設 |
+| `lockExternalRows` | `'y'` | `'y'`、`'n'`、`true`、`false` | 改用預設 |
+| `staEventMock` | `false` | `false`、`true`、`'many'`(統計頁改用示範數據) | 改用預設 |
+| `widthTargetId`、`widthUsersName` 等欄寬(全部鍵見 JSDoc) | 不給(採各欄預設寬) | 正數,數字字串亦可 | 採該欄預設寬 |
 | `checkTimeoutMs` | `10000` | 1 到 2147483647 之整數,單位毫秒,數字字串亦可 | 改用預設 |
 | `showModeEditTargets`、`showModeEditPemis`、`showModeEditGrups`、`showModeEditUsers` | `'n'` | `'y'` 為該頁顯示「編輯模式」開關,其他值為不顯示 | 視為不顯示 |
 | `modeEditTargets`、`modeEditPemis`、`modeEditGrups`、`modeEditUsers` | `'n'` | `'y'` 為該頁載入時即可編輯;`modeEditUsers` 另可為 `'for:grups'`(只可改使用者之所屬群組) | 視為不可編輯 |
 
+- 給了而無效、又不拋錯之選項,預設不出聲;給 `debug: true` 則於啟動時各提示一次(`console.warn`,或 `opt.funLog` 所給之函數),內容只有選項名、可用值與所用之預設,不含所給之值。拼錯之選項名亦於此時提示。
 - 某頁之 `showModeEdit*` 與 `modeEdit*` 都不是 `'y'`(使用者頁另須不是 `'for:grups'`)時,該頁為唯讀。
 - 後端依相同判準把關:能送出某更新函數之頁都是唯讀時,該函數回 `saveTableReadOnly` 而不寫入。`updateTargets` 看管理對象頁,`updatePemis` 看權限頁,`updateGrups` 看群組頁與權限頁(權限頁可設定所屬群組),`updateUsers` 看使用者頁與群組頁(群組頁可設定所屬使用者)。
+- 自己之頁唯讀、只因另一頁可編輯而收下之更新,只採納另一頁可設定之那一欄,其餘各欄維持資料庫現值,且不增刪列:使用者頁唯讀而群組頁可編輯時,`updateUsers` 只採納所屬群組;群組頁唯讀而權限頁可編輯時,`updateGrups` 只採納所具權限。
 - `POST /syncAndReplaceTabs` 與離線維運工具不受這八個選項影響。
 
 ### 注入函數之回傳與時限
@@ -221,7 +235,7 @@ console.log(getDiagShape(r), getDiagShape(r.rules))
 
 **後台統計**: 統計頁由日誌檔掃描而得, 只讀每行之 `event` 與 `time`; 本次調整不新增、不更名、不刪除任何 `event`, 新舊日誌混存時統計數值不變(`unit-srLogStats` 驗證).
 
-**保留期與調整**: 日誌檔寫在 `opt.logFd`(預設 `./logs`), 依 `opt.logInterval`(`'hr'` 或 `'day'`, 預設 `'hr'`, 檔名如 `2026-12-15T09.log`)拆檔; 檔案數上限以 `opt.logNumKeep`(1 到 1000000000 之整數, 預設不給)控制, 超出者自最舊刪除. 不給 `logNumKeep` 時採 w-syslog 預設: `'hr'` 為 365×24 個檔(約一年)、`'day'` 為 365 個檔(約一年); 不給、`null`、`undefined` 與空字串視為未給(採上述預設); 給了而無效(`0`、負數、小數、非數字字串、超出上限)則於建構時拋 `invalid opt.logNumKeep: must be an integer from 1 to 1000000000`, 不改用預設; 數字字串(如 `'90'`)轉為整數. 上限以「檔案數」計, 與 `logInterval` 相乘才是保留時間(`'hr'` 每小時一檔, 故每小時皆有紀錄時 `logNumKeep: 90` 只留約 3.75 天〔無紀錄之小時不產生檔案, 實際跨度會較長〕; 要留約 90 天須 `logInterval: 'day'` 加 `logNumKeep: 90`). 例: 只留約 90 天且每日一檔: `WWebPerm(..., { logInterval: 'day', logNumKeep: 90 })`. **保留期、日誌目錄之存取權限與個資法規之評估由專案方負責**(帳號、使用者 id 與來源 IP 皆屬可識別資料; 依需要縮短 `logNumKeep` 或另行備份、清除).
+**保留期與調整**: 日誌檔寫在 `opt.logFd`(預設 `./logs`; 給了而不是非空字串者, 建構時拋錯), 依 `opt.logInterval`(`'hr'` 或 `'day'`, 預設 `'hr'`, 其他值改用預設; 檔名如 `2026-12-15T09.log`)拆檔; 檔案數上限以 `opt.logNumKeep`(1 到 1000000000 之整數, 預設不給)控制, 超出者自最舊刪除. 不給 `logNumKeep` 時採 w-syslog 預設: `'hr'` 為 365×24 個檔(約一年)、`'day'` 為 365 個檔(約一年); 不給、`null`、`undefined` 與空字串視為未給(採上述預設); 給了而無效(`0`、負數、小數、非數字字串、超出上限)則於建構時拋 `invalid opt.logNumKeep: must be an integer from 1 to 1000000000`, 不改用預設; 數字字串(如 `'90'`)轉為整數. 上限以「檔案數」計, 與 `logInterval` 相乘才是保留時間(`'hr'` 每小時一檔, 故每小時皆有紀錄時 `logNumKeep: 90` 只留約 3.75 天〔無紀錄之小時不產生檔案, 實際跨度會較長〕; 要留約 90 天須 `logInterval: 'day'` 加 `logNumKeep: 90`). 例: 只留約 90 天且每日一檔: `WWebPerm(..., { logInterval: 'day', logNumKeep: 90 })`. **保留期、日誌目錄之存取權限與個資法規之評估由專案方負責**(帳號、使用者 id 與來源 IP 皆屬可識別資料; 依需要縮短 `logNumKeep` 或另行備份、清除).
 
 **殘餘風險**(部署方須知):
 
@@ -233,6 +247,26 @@ console.log(getDiagShape(r), getDiagShape(r.rules))
 - 升版前已寫入之舊日誌檔仍含 `raw`、`rawRestore`、`value` 等舊鍵(內容為已移除連線憑證之錯誤原文或資料列之值), 本套件不回頭改寫; 清除屬專案方之保留期管理.
 
 ## Upgrade Notes
+
+### Later than 1.1.129: every server option has a stated set of valid values, `conn()` settles by the connection only, stricter offline tools (2026-12-31)
+
+- **Breaking changes**
+  - **A `logFd` that is given but is not a non-empty string stops the server from starting** (`invalid opt.logFd: must be a non-empty string`). It used to fall back to `./logs`, so the log could end up in a folder nobody looked at. *What to do*: give a folder path, or remove the key to use `./logs`.
+  - **`logInterval` accepts only `'hr'` and `'day'`, `language` only `'eng'` and `'cht'`, and `staEventMock` only `false`, `true` and `'many'`.** Any other value now means the default (`'hr'`, `'eng'`, `false`). An unknown `language` used to reach the page as it was, and any truthy `staEventMock` used to switch the statistics page to sample data. *What to do*: correct the value. With `debug: true` the server names each wrong option once at start.
+  - **`cascadeRename` and `lockExternalRows` are read the same way**: `true` and `'y'` mean on, `false` and `'n'` mean off, anything else means the default (on for both). `cascadeRename: 'n'` used to leave the cascade on. *What to do*: check a configuration that gives `cascadeRename: 'n'`; it now takes effect.
+  - **Column widths must be positive numbers.** `0`, negative numbers and text that is not a number now give the default width of the column.
+  - **A save that is accepted only because another page is editable changes only the column of that page.** When the users page is read-only and the groups page is editable, `updateUsers` takes over the groups of each user and nothing else; every other column keeps its stored value, and rows are neither added nor deleted. The same holds for `updateGrups` when the groups page is read-only and the permissions page is editable (it takes over the permissions of each group). The console itself sends nothing else, so it is not affected. *What to do*: a program of yours that calls these functions directly to change other columns needs the page of that table to be editable (`showModeEdit*` or `modeEdit*` set to `'y'`).
+  - **`perm().conn()` settles by the result of the connection only.** An error thrown by your `permSuccess` used to call `permError` and to reject `conn()`, although the permissions had been loaded. Now `conn()` resolves, `permError` is not called, and the console shows one fixed line (`perm.conn permSuccess error`) with a summary of the error. The same holds when a callback returns a Promise that is rejected. *What to do*: handle the errors of your own callback inside the callback.
+  - **The helper `provideTabs` (`server/provideTabs.mjs`) checks its arguments before it sends anything**: it rejects with `invalidUrl`, `invalidFrom` or `invalidRows` when `url` is not an http(s) or relative address, `from` is not a non-empty string, or `rows` is not a non-empty array of non-empty items. Such calls failed before as well, but later and with another reason. *What to do*: compare with these keys if your program looks at the reason.
+  - **Offline tools**: `authRefsAudit.mjs --clean-out <file>` refuses a file that already exists; it used to overwrite it. `nameDupReport.mjs --mapping-by` refuses a value other than `id`, `email` and `name`. An export file that holds no tables (for example `[]`) ends with the message 沒有資料 and exit code 1. Messages about an unreadable export file contain the file name only. *What to do*: move the old output file away or choose another name, and check the exit code in your scripts: `0` a report was written, `1` the export file could not be read or holds no data, or the output could not be written, `2` wrong arguments. `isSameFile` is no longer exported by `authRefsAudit.mjs`; use `fsIsSameFile` of wsemi.
+- **A new row can be added to an empty table.** The add button of the four console pages did nothing when the table had no rows.
+- **Opening the console as `/index.html` works like opening `/`.** The page used to build the address of the server from the full path and could not connect.
+- **A failure after you confirm an editor dialog or a deletion is shown as a message.** It used to be silent. Closing or cancelling a dialog still shows nothing.
+- **`kpLangExt` with a language whose value is `null` or is not an object no longer stops the server**; that language is skipped.
+- **The front-end page is written completely or not at all.** At start the server writes `index.html` through a temporary file, and leaves the file alone when nothing changed.
+- **When a cascade or an import has to be undone, each row is confirmed.** A row whose restore cannot be confirmed is now reported in the server log as not restored, instead of being counted as restored.
+- **A permission that lists the same target twice, once enabled and once disabled**, is treated as disabled by the check that runs before a save. This is how the permissions of a user were already computed.
+- **Statistics**: event names such as `constructor`, `__proto__` or `count` in the log files no longer disturb the counts.
 
 ### Later than 1.1.128: check functions must return `true`, wrong options are refused at start, read-only pages are enforced by the server (2026-12-28, ADR-054)
 

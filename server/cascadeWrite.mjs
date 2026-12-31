@@ -1,6 +1,7 @@
 import truncate from 'lodash-es/truncate.js'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import validateRowsBeforeWrite from './validateRows.mjs'
+import getSaveFail from './getSaveFail.mjs'
 import { LOG_ERR_OPT } from './srLog.mjs'
 
 
@@ -94,21 +95,15 @@ async function writeWithCascade({ plan, holdersOld, woItems, procOrm, userId, sr
     }
     catch (err) {
 
-        //補償: 以寫入前整列還原引用端(逐列結果為 ok:0 者亦算失敗)
-        let okRestore = true
-        let msgRestore = '' //補償失敗之說明(log 用): 本檔固定詞彙 'save result ok:0'(逐列結果 ok:0), 或補償錯誤之 getDiagBriefErr 摘要(D6: 不寫原文)
+        //補償: 以寫入前整列還原引用端; 須逐筆確認成功才算已還原
+        let msgRestore = '' //補償失敗之說明(log 用), 空字串為已還原: getSaveFail 之固定詞彙(逐筆結果 ok:0, 或無法確認), 或補償錯誤之 getDiagBriefErr 摘要(D6: 不寫原文)
         try {
-            let rs = await woItems[plan.holder].save(pre, { merge: false })
-            if (Array.isArray(rs) && rs.some((v) => v && v.ok === 0)) {
-                okRestore = false
-                msgRestore = 'save result ok:0'
-            }
+            msgRestore = getSaveFail(await woItems[plan.holder].save(pre, { merge: false }), pre.length)
         }
         catch (errRestore) {
-            okRestore = false
             msgRestore = getDiagBriefErr(errRestore, LOG_ERR_OPT)
         }
-        if (!okRestore) {
+        if (msgRestore !== '') {
             srLog.error({ event: 'refCascade-restore-error', msg: 'saveCascadePartial', err: getDiagBriefErr(err, LOG_ERR_OPT), errRestore: msgRestore, userId, keyTable: plan.keyTable, holder: plan.holder, nHolders: plan.changes.length })
             return Promise.reject('saveCascadePartial')
         }

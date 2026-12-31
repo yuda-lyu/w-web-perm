@@ -6,7 +6,9 @@
 //
 //  匯出檔內容 { users, grups, pemis, targets }(各為列陣列, 如以資料通道 select 之結果或資料庫匯出)。
 //  --mapping-by 省略時 email 與 name 皆報告(部署之 mappingBy 設定不在資料庫內); 給 id 則查 id 缺漏與「登入識別撞值」(perm-run05; 見下方報告內容 2).
+//  --mapping-by 給了而非 id、email、name 者不執行; 帶值之選項寫成 --mapping-by id 或 --mapping-by=id 皆可.
 //  --json 輸出結構化結果(供其他工具), 省略則輸出文字報告.
+//  離開碼: 0 已輸出報告(不論有無重複); 1 匯出檔讀取失敗或沒有資料; 2 引數有誤.
 //
 //報告內容:
 //  1. grups／pemis 同名組: 各筆之 id／from／isActive／order, 以及被哪些 users.cgrups(查 grups 名)／grups.cpemis(查 pemis 名)以該名稱引用(只計名稱字串出現之引用; 解碼用 src/js/cvKpToArr.mjs,
@@ -25,9 +27,10 @@
 //  請先以本報告列出引用者, 清理後逐一確認授權(getPermUserInfor／getPerm 之結果), 再處理下一組.
 //  報告含 email(對應鍵)原文, 請妥善保管、勿外傳.
 
-import fs from 'fs'
-import isMain from './isMain.mjs'
 import JSON5 from 'json5'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import isMain from './isMain.mjs'
+import readExport, { splitArgs } from './readExport.mjs'
 import cvKpToArr from '../../src/js/cvKpToArr.mjs'
 import { loginIdOf, findLoginIdClashDetail } from '../keyCheck.mjs'
 
@@ -223,7 +226,7 @@ function formatReport(rp) {
 
 //CLI
 if (isMain(import.meta.url)) {
-    let args = process.argv.slice(2)
+    let args = splitArgs(process.argv.slice(2), ['--mapping-by', '--audit'])
     let iMap = args.indexOf('--mapping-by')
     let mappingBy = (iMap >= 0) ? args[iMap + 1] : undefined
     let iAudit = args.indexOf('--audit')
@@ -232,9 +235,14 @@ if (isMain(import.meta.url)) {
         console.log('用法: node server/tools/nameDupReport.mjs <匯出檔.json> [--mapping-by id|email|name] [--json]')
         process.exit(2)
     }
-    let data = JSON.parse(fs.readFileSync(fp, 'utf8'))
-    let rp = buildReport(data, { mappingBy })
-    console.log(args.includes('--json') ? JSON.stringify(rp, null, 1) : formatReport(rp))
+    try {
+        let rp = buildReport(readExport(fp), { mappingBy })
+        console.log(args.includes('--json') ? JSON.stringify(rp, null, 1) : formatReport(rp))
+    }
+    catch (err) {
+        console.error(`失敗: ${getErrorMessage(err)}`)
+        process.exitCode = 1
+    }
 }
 
 

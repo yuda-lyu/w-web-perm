@@ -10,18 +10,14 @@ import WSyslog from 'w-syslog/src/WSyslog.mjs'
 
 let init = (opt = {}) => {
 
-    let fdLog = get(opt, 'logFd', '')
-    if (!isestr(fdLog)) {
-        fdLog = './logs'
-    }
+    //fdLog, 有效性由入口(WWebPerm 之 opt.logFd)檢查
+    let fdLog = get(opt, 'logFd', './logs')
 
-    let interval = get(opt, 'logInterval', '')
-    if (!isestr(interval)) {
-        interval = 'hr'
-    }
+    //interval, 只收 'hr'、'day'(w-syslog 對其他值會改為每日一檔, 故於此取本套件之預設)
+    let rd = getOptReader('w-web-perm', opt)
+    let interval = rd.enum('logInterval', 'hr', ['hr', 'day'])
 
     //numKeep, settings 之 logNumKeep (opt-in): 未給(undefined、null、'')採 w-syslog 預設 (hr: 365*24, day: 365); 給了而非 1 至 1000000000 之整數(數字字串亦可)即拋固定訊息(不帶輸入值), 同 w-web-sso (R-OPT-01)
-    let rd = getOptReader('srLog', opt)
     let numKeep = rd.strict('logNumKeep', null, (v) => v === '' || iseint(v, { min: 1, max: 1e9 }), 'an integer from 1 to 1000000000')
     let o = { fdLog, interval }
     if (numKeep !== null && numKeep !== '') {
@@ -37,7 +33,7 @@ let init = (opt = {}) => {
 }
 
 
-//本檔為 server 端 log 檔(srLog, w-syslog)寫入內容之單一處置點, 規格為主控 dspec〈診斷輸出與遮罩〉D6(2026-12-15; 規則見 sgud/rule/rulebook_security.md R-LOG-01, ADR 見 spec/設計要點與取捨.md ADR-053):
+//本檔為 server 端 log 檔(srLog, w-syslog)寫入內容之單一處置點, 規格為主控 dspec〈診斷輸出與遮罩〉D6(2026-12-15; 規則見 sgud/rule/rulebook_security_diag.md R-LOG-01, ADR 見 spec/設計要點與取捨.md ADR-053):
 //- 可原文: 使用者主鍵(userId; 應用金鑰身分 app:<tokens.id> 比照)、事件名、結果 key、固定之表名(keyTable 之白名單值、holder)、筆數與欄位名、列號(請求來源之字串仍須單行化並限長)
 //- 須遮罩: 資料值(重複列與無效列之 id、name、email 等欄位內容)不寫, 只寫欄位名、列號、筆數或 getDiagShape 形狀
 //- 後端或資料庫之錯誤原文不寫, 只寫 getDiagBriefErr 摘要; 不寫資料列主鍵(使用者主鍵除外); 密碼不寫, 權杖不入 srLog(console 之權杖經 wsemi maskDiagToken)

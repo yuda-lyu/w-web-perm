@@ -41,8 +41,10 @@ function walkSrc() {
 const SITES = {
     'src/App.vue': 5,
     'src/main.js': 2,
+    'src/perm.mjs': 2,
     'src/plugins/mUI.mjs': 1,
     'src/js/cellEditing.mjs': 1,
+    'src/js/showDialogFail.mjs': 1,
     'src/js/getCascadePreview.mjs': 1,
     'src/components/LayoutContentGrups.vue': 5,
     'src/components/LayoutContentPemis.vue': 5,

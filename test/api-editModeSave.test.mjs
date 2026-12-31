@@ -6,6 +6,8 @@
 //  ES-3 先驗身分後看設定: 非系統管理者之回覆不因設定而異
 //  ES-4 外部同步 /syncAndReplaceTabs 不受影響
 //
+//  ES-5 該表自己之頁唯讀而由他頁之對話框送出者(群組頁之「所屬使用者」、權限頁之「所屬群組」), 只採納該對話框所改之欄(cgrups、cpemis): 其餘欄位、新增、刪除與順序以資料庫現值為準
+//
 //輸入空間: 設定 {全部未給; 每表各以不同之鍵開放; 只開放群組頁} × 函數 4 = 12 格. 逐鍵逐值之真值表由 unit-editMode 驗, 前端畫面由 e2e 驗.
 //跑法(需測試鎖): npx mocha test/api-editModeSave.test.mjs --timeout 180000
 import assert from 'assert/strict'
@@ -51,9 +53,9 @@ describe('api-editModeSave (畫面唯讀者後端亦拒絕寫入, R-EDITMODE-01)
                 it(`${FN[kt]}: ${c.ok[kt] ? '照常寫入' : '拒絕 saveTableReadOnly、零寫入、記 srLog'}`, async function() {
                     let rows = await readRows(kt)
                     assert.ok(rows.length > 0)
-                    //改一列之可指派欄或說明: 使用者頁為 for:grups 時只採納 cgrups, 故 users 一律改 cgrups
-                    let field = kt === 'users' ? 'cgrups' : 'description'
-                    let val = kt === 'users' ? '{}' : `es-${kt}`
+                    //改一列之可指派欄或說明: users 只由他頁送出或為 for:grups 時只採納 cgrups, grups 只由權限頁送出時只採納 cpemis(見 ES-5), 故此二表改該欄
+                    let field = { users: 'cgrups', grups: 'cpemis' }[kt] || 'description'
+                    let val = field === 'description' ? `es-${kt}` : '{}'
                     let k = rows.findIndex((v) => v[field] !== val && v.id !== 'id-for-admin')
                     assert.ok(k >= 0)
                     let rowsNew = rows.map((v, i) => (i === k ? { ...v, [field]: val } : v))
@@ -71,6 +73,34 @@ describe('api-editModeSave (畫面唯讀者後端亦拒絕寫入, R-EDITMODE-01)
                         let { line } = await be.waitLog((o) => o.event === 'requireEditable-error', n0)
                         assert.deepEqual({ level: line.level, msg: line.msg, funcName: line.funcName, userId: line.userId }, { level: 50, msg: 'saveTableReadOnly', funcName: FN[kt], userId: 'id-for-admin' })
                     }
+                })
+            }
+
+            for (let [kt, own, field] of [['users', c.opt.showModeEditUsers === 'y' || c.opt.modeEditUsers === 'y', 'cgrups'], ['grups', c.opt.showModeEditGrups === 'y' || c.opt.modeEditGrups === 'y', 'cpemis']]) {
+                if (!c.ok[kt] || own) {
+                    continue
+                }
+                it(`${FN[kt]}: 自己之頁唯讀而由他頁送出 → 只採納 ${field}, 他欄之改動、改名、新增、刪除、順序皆不採納`, async function() {
+                    let rows = await readRows(kt)
+                    assert.ok(rows.length >= 3)
+                    let ids = rows.map((v) => v.id)
+                    let iSet = rows.findIndex((v) => v[field] !== '{}' && v.id !== 'id-for-admin')
+                    let iDel = rows.findIndex((v, i) => i !== iSet && v.id !== 'id-for-admin')
+                    assert.ok(iSet >= 0 && iDel >= 0)
+                    //同時: 改 field、改說明、兩列名稱互換(以名稱對應會對到他列)、刪一列、加一列、倒序
+                    let rowsNew = rows
+                        .map((v, i) => ({ ...v, name: rows[(i + 1) % rows.length].name, description: 'es-other', ...(i === iSet ? { [field]: '{}' } : {}) }))
+                        .filter((v, i) => i !== iDel)
+                        .reverse()
+                    rowsNew.push({ ...rows[iSet], id: 'es-new', name: 'es-new', email: 'es-new@example.com', _isNew: true })
+                    let refs = await buildDecl(kt, rows.map((v, i) => (i === iSet ? { ...v, [field]: '{}' } : v)), readRows)
+                    let r = await be.rpc(FN[kt], [rowsNew, refs === null ? {} : { refs }], 'sys')
+                    assert.deepEqual(r, { state: 'success', output: 'saveTabItemsSuccess' })
+                    let after = await readRows(kt)
+                    assert.deepEqual(after.map((v) => v.id), ids, '無新增、無刪除、順序不變')
+                    let strip = (v) => ({ ...v, [field]: null, userIdUpdate: null, timeUpdate: null })
+                    assert.deepEqual(after.map(strip), rows.map(strip), '他欄皆為資料庫現值')
+                    assert.deepEqual(after.map((v) => v[field]), rows.map((v, i) => (i === iSet ? '{}' : v[field])), `只有該列之 ${field} 改變`)
                 })
             }
 

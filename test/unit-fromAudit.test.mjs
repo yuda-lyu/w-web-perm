@@ -2018,6 +2018,25 @@ describe('unit-fromAudit (來源欄 from 之稽核、型別正規化與整來源
     // 站點不變式(靜態)
     // ---------------------------------------------------------------
 
+    it('FA-180 讀表以無法轉成文字之值拒絕(無原型物件、message 讀取即拋錯) → runAuditFrom／runFixFromType／runPurgeFrom 皆不 reject, 回 ok:false 與字串之 err', async function() {
+        let odd = Object.defineProperty({}, 'message', { get: () => {
+            throw new Error('getter')
+        } })
+        for (let e of [Object.create(null), odd, new Error('E1')]) {
+            for (let run of [runAuditFrom, runFixFromType, runPurgeFrom]) {
+                let wo = mkWo(fixFx())
+                wo.targets.select = async () => {
+                    throw e
+                }
+                let res = await run({ woItems: wo, table: 'users', from: 'appX', log: mkLog().log })
+                assert.deepStrictEqual([res.ok, res.stage, typeof res.err], [false, 'select', 'string'], run.name)
+                if (e instanceof Error) {
+                    assert.strictEqual(res.err, 'E1')
+                }
+            }
+        }
+    })
+
     describe('站點不變式(靜態掃描)', function() {
 
         let read = (rel) => fs.readFileSync(path.join(projRoot, rel), 'utf8')

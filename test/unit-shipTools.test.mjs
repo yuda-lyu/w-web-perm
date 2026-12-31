@@ -37,6 +37,7 @@ const TOOLS = [
     'server/tools/fromTools.mjs',
     'server/tools/nameDupReport.mjs',
     'server/tools/isMain.mjs',
+    'server/tools/readExport.mjs',
 ]
 const ROOTS = ['g_authRefsClean.mjs', 'g_purgeFrom.mjs', 'g_fixFromType.mjs', 'server/tools/authRefsAudit.mjs', 'server/tools/nameDupReport.mjs']
 const dirTmp = path.join(projRoot, 'test', '_tmp', 'shipTools')
@@ -98,7 +99,7 @@ describe('unit-shipTools (離線維運工具出貨完整性, run08)', function()
         list = packList()
     })
 
-    it('ST-001 出貨清單含全部離線工具檔(3 個 g_*.mjs＋server/tools 5 檔)', function() {
+    it('ST-001 出貨清單含全部離線工具檔(3 個 g_*.mjs＋server/tools 6 檔)', function() {
         for (let f of TOOLS) {
             assert.strict.ok(list.has(f), `出貨清單缺 ${f}`)
         }

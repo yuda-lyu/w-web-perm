@@ -1,4 +1,4 @@
-//統計(staEvent)之 timeLength 入口檢測(排程第 301 項; 規格 C:/opensrcOper/dspec/輸入參數之檢測機制.md: timeLength 為必須參數, 個數類 N2 非負整數 0～3650, 數字字串收下並以轉換值為準 K4, 無效 reject 固定鍵不回顯 K9; 比照 w-web-api staLogsCore 之 errTimeLengthInvalid)
+//統計(staEvent)之 timeLength 入口檢測(排程第 301 項; 規格 <主控專案>/dspec/輸入參數之檢測機制.md: timeLength 為必須參數, 個數類 N2 非負整數 0～3650, 數字字串收下並以轉換值為準 K4, 無效 reject 固定鍵不回顯 K9; 比照 w-web-api staLogsCore 之 errTimeLengthInvalid)
 //
 //TL-001 判準函數 parseTimeLength 之有效／無效全表(進行程序內; 無效之輸入不會進迴圈)
 //TL-002 無效 timeLength × 各層入口(genPlan、staLogs、staEvent、staEvent.callWorker、procStaInfor.getStaEvent〔kpFunExt 之下層〕、mock 模式): 一律被拒且為固定鍵 errTimeLengthInvalid(genPlan 為同步 throw Error, 其餘為 reject 字串)
@@ -135,8 +135,12 @@ describe('unit-staLogs-timeLength (統計 timeLength 入口檢測, 排程第 301
         let p2 = staLogs('7', 'hr', o)
         let p3 = staLogs(' 7 ', 'hr', o)
         A.ok(p1 === p2 && p1 === p3, '7、\'7\'、\' 7 \' 應為同一 in-flight promise(轉換後之值為鍵)')
-        let r = await p1
-        A.equal(r.rs.length, 169)
+        //天數或時間單位不同者為不同查詢, 同時進行時各得自己之結果
+        let p4 = staLogs(3, 'hr', o)
+        let p5 = staLogs(7, 'day', o)
+        A.ok(p4 !== p1 && p5 !== p1 && p4 !== p5, '天數、時間單位不同者不得共用')
+        let rs = await Promise.all([p1, p4, p5])
+        A.deepEqual(rs.map((r) => r.rs.length), [169, 73, 8])
         //無效者之 reject(不佔 single-flight 之鍵)於 TL-002 以子行程涵蓋(同行程呼叫於修前會同步無窮迴圈而卡死整個 mocha, 此處不放)
     })
 
@@ -341,7 +345,9 @@ describe('unit-staLogs-timeLength (統計 timeLength 入口檢測, 排程第 301
             A.ok(/plan\.timeNowPinned\s*\?\s*plan\.timeNow\s*:\s*null/.test(bodyStaLogs), 'single-flight 鍵須含 plan.timeNowPinned ? plan.timeNow : null')
             A.ok(!/timeNow['"]/.test(bodyStaLogs), 'staLogs 不得再以字串鍵讀 opt.timeNow 原值入鍵(get(opt, \'timeNow\'))')
             let bodyGenPlan = body
-            A.ok(/timeNowPinned:\s*isNowOk/.test(bodyGenPlan), 'genPlan 須回傳 timeNowPinned: isNowOk(採用判斷與 now 之取得同一口徑)')
+            A.ok(/let \{ now, isPinned \} = pickTimeNow\(opt\)/.test(bodyGenPlan) && /timeNowPinned:\s*isPinned/.test(bodyGenPlan), 'genPlan 須回傳 timeNowPinned: isPinned(採用判斷與 now 之取得同一口徑)')
+            A.equal(code.split('pickTimeNow(').length - 1, 3, 'timeNow 之範圍檢查只有一份(定義一處, genPlan 與 staTable 各呼叫一次)')
+            A.equal(code.split('TIME_NOW_MAX').length - 1, 2, 'TIME_NOW_MAX 只於定義處與 pickTimeNow 出現')
         })
 
         it('TL-006c procStaInfor.getStaEvent: parseTimeLength 為函數第一個動作, 先於快取鍵、mock 與掃描; 無效 reject errTimeLengthInvalid; 轉交下游者為轉換後之值', function() {

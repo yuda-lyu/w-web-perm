@@ -210,7 +210,6 @@ import join from 'lodash-es/join.js'
 import sortBy from 'lodash-es/sortBy.js'
 import cloneDeep from 'lodash-es/cloneDeep.js'
 import genPm from 'wsemi/src/genPm.mjs'
-import haskey from 'wsemi/src/haskey.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
@@ -634,7 +633,7 @@ export default {
             //kpt
             let kpt = Object.create(null)
             eachOwn(kp, (v, k) => {
-                if (haskey(_kp, k)) {
+                if (Object.hasOwn(_kp, k)) {
                     kpt[k] = v
                 }
             })
@@ -784,7 +783,7 @@ export default {
                     }
                 }
                 else {
-                    if (Object.prototype.hasOwnProperty.call(kpPemi, pemi.name)) {
+                    if (Object.hasOwn(kpPemi, pemi.name)) {
                         delete kpPemi[pemi.name]
                     }
                 }

@@ -36,7 +36,7 @@
 import fs from 'fs'
 import assert from 'assert'
 import { startServersOnce, cleanup, launchBrowser, openApp, setLang, captureStableWithBox, waitUntilExist, genTempSettings, restartBackend, assertBaselineMatch, clickNavItem, navBtn, waitNavSettled, readStaLegend, waitStaLegendSettled, assertStaLegendLayout, clickStaLegendItem, clickStaLegendPager } from './tools/e2e-setup.mjs'
-import { runBaselineCase, createBaselineGate, itemsUnionBox, inkRect, canvasInkRects } from './tools/e2eLib.mjs'
+import { runBaselineCase, createBaselineGate, itemsUnionBox, inkRect, canvasInkRects, LAUNCH_HOOK_TIMEOUT_MS } from './tools/e2eLib.mjs'
 //canvas 圖例之矩形(readStaLegend 回報之圖例列、翻頁箭頭、圖例項)緊貼墨跡, 直接框時紅框內緣距字僅約 1px(紅框壓字)
 //→ 一律經 w-package-tools-e2e inkRect 外擴 INK_PAD(4) 再交 captureStableWithBox(2026-09-28, 技能 §7.3-8)
 
@@ -664,7 +664,7 @@ else {
         describe(`e2e-stainfor (${lang})`, function() {
             this.timeout(240000)
             before(async function() {
-                this.timeout(200000)
+                this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
                 await startServersOnce()
                 //啟動 mock 後端（確定性事件資料集）。before 對整 describe 一次，after 還原（產製端每語系同層級同順序）。
                 await restartBackend(genTempSettings(MOCK_SETTINGS))

@@ -313,7 +313,7 @@ describe('unit-wrapInjected-sites', function() {
     //三個注入函數(建構子參數)各恰有一處包裝指派, 且在 srLog 初始化之後
     it('WRAP-SITE-001-wrap-assignments-after-srLog-init', function() {
         let ls = sourceLines(fp, 'code')
-        let srLogInit = ls.find((l) => /let srLog = srLogInit\(opt\)/.test(l.text))
+        let srLogInit = ls.find((l) => /let srLog = srLogInit\(\{ logFd, /.test(l.text))
         assert.strict.ok(srLogInit, '找不到 srLog 初始化')
         let bad = []
         for (let nm of NAMES) {

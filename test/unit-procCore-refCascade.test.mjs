@@ -2884,7 +2884,19 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
             })
 
             it('RW-724 補償 reject 或逐筆 ok:0 → 回 saveCascadePartial, 記 refCascade-restore-error(error; 帶 keyTable／holder／nHolders, 原錯誤摘要 err 與補償錯誤摘要 errRestore; 不寫原文)', async function() {
-                for (let [restore, errRestore] of [[async () => Promise.reject('RESTORE-FAIL'), '(string)'], [async (d) => d.map(() => ({ ok: 0, err: 'x' })), 'save result ok:0']]) {
+                //補償結果須逐筆確認成功(ok 為 1), 不能確認者(無回傳、非陣列、筆數不足、空位、缺 ok)一律不得記為已還原
+                for (let [restore, errRestore] of [
+                    [async () => Promise.reject('RESTORE-FAIL'), '(string)'],
+                    [async (d) => d.map(() => ({ ok: 0, err: 'x' })), 'save result ok:0'],
+                    [async () => undefined, 'save result not confirmed'],
+                    [async () => null, 'save result not confirmed'],
+                    [async () => ({ ok: 0 }), 'save result not confirmed'],
+                    [async () => [], 'save result not confirmed'],
+                    [async () => [undefined], 'save result not confirmed'],
+                    [async () => new Array(1), 'save result not confirmed'],
+                    [async () => [{ n: 1 }], 'save result not confirmed'],
+                    [async () => [{ ok: '1' }], 'save result not confirmed'],
+                ]) {
                     let t = mk({ failMain: 'ORIG-ERR', restore })
                     let e = await t.go().then(() => 'RESOLVED', (err) => err)
                     assert.strict.equal(e, 'saveCascadePartial')

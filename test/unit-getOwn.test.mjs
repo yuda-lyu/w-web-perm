@@ -130,7 +130,7 @@ describe('unit-getOwn (R-AUTH-PATH-01)', function() {
         let pc = codeOf('server/procCore.mjs')
         assert.strict.ok(/let kpIdOld = Object\.create\(null\)/.test(pc) && !/let kpIdOld = \{\}/.test(pc), 'procCore 之 kpIdOld 應為無原型容器')
         let pm = codeOf('src/perm.mjs')
-        assert.strict.ok(/Object\.defineProperty\(kpRule, name,/.test(pm), 'perm.mjs 應以 defineProperty 設規則名(__proto__ 亦為自有屬性), _kpRule 維持一般物件以保留 getKpRule() 之型別')
+        assert.strict.ok(/setOwnKey\(kpRule, name,/.test(pm), 'perm.mjs 應以 setOwnKey 設規則名(__proto__ 亦為自有屬性), _kpRule 維持一般物件以保留 getKpRule() 之型別')
         //編輯對話框寫出端(外審 minimax#1): 存檔用之 JSON 容器 kpRule／kpGrup／kpPemi／kpGrupNew／kpPemiNew 為無原型容器,
         //否則名稱為 __proto__ 之標的／群組／權限在介面顯示已啟用、存檔卻被靜默丟棄(字串指派被忽略, 物件指派改了容器的原型)
         //2026-10-21 run03(R-REL-PARSE-01): 兩個關聯對話框各 +3(genItems／revRows／doSave 之 `try { kpGrup|kpPemi = cvKpToObj(JSON5.parse(…)) }` 前之空容器初值, 解碼失敗時沿用), 基線 1 → 4

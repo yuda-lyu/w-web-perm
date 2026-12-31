@@ -195,6 +195,7 @@ import WIcon from 'w-component-vue/src/components/WIcon.vue'
 import WIconLoading from 'w-component-vue/src/components/WIconLoading.vue'
 import WTextSelect from 'w-component-vue/src/components/WTextSelect.vue'
 import { GRID_TOP, genLegend, decideLegendType, createLegendMeasurer } from '../js/legendFit.mjs'
+import getOwn from '../js/getOwn.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 
 
@@ -395,7 +396,7 @@ export default {
                     name,
                     type: 'line',
                     smooth: true,
-                    data: map(arr, item => get(item, `data.${valueKey}`, 0)),
+                    data: map(arr, item => getOwn(get(item, 'data'), valueKey, 0)), //valueKey 為日誌之 event(任意字串), 整串視為鍵名且只取自有鍵(規則帳本 R-KEY-01)
                     itemStyle: {
                         color,
                     },

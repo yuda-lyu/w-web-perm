@@ -814,6 +814,16 @@ describe('unit-procCore-external (外部列保護與過期快照基準之伺服�
             await expectReject(createEnv(), 'users', [{ id: 'rid-u4', cgrups }], {}, 'saveRowFieldInvalid', 'G13 對照')
         })
 
+        it('EXT-G14 pickKeysOnly: 送入列中兩筆 id 為空字串 → 視為未給而不採納, 不當成主鍵重複; 其餘列照常採納', async function() {
+            let env = createEnv()
+            let cgrups = J({ 'pii-G1': OR })
+            assert.strict.deepEqual(await run(env.pc, 'users', [{ id: '', cgrups }, { id: '', cgrups }, { id: 'rid-u4', cgrups }], { pickKeysOnly: ['cgrups'] }), OKR)
+            assert.strict.equal(env.woItems.users.get('rid-u4').cgrups, cgrups)
+            assert.strict.equal(env.woItems.users.size(), 4)
+            //對照: 兩筆 id 為相同之非空字串者拒收
+            await expectReject(createEnv(), 'users', [{ id: 'rid-u4', cgrups }, { id: 'rid-u4', cgrups }], { pickKeysOnly: ['cgrups'] }, 'saveRowFieldDuplicate', 'G14 對照')
+        })
+
         //EXT-G11(perm-run01 新增; 取代原 SITE-EX-011 對 `{ baseline: optClient.baseline }` 之字面釘住): 用戶端 opt 只採納 baseline 與 returnRows(=== true), 其餘鍵一律不採納(pickClientOpt 為 kpFunExt 與 procCore 共用之單點)
         it('EXT-G11 pickClientOpt: 只採 baseline(非 null／undefined)與 returnRows(僅 true); pickKeysOnly／mustExist／lockExternalRows／cascadeRename／mappingBy 等鍵與非 true 之 returnRows 一律不採納', function() {
             let bl = [['a', 'h1:0123456789abcd']]
@@ -1663,14 +1673,14 @@ describe('unit-procCore-external (外部列保護與過期快照基準之伺服�
                 assert.strict.ok(!/pc\.updateUsers\([^)]*optClient/.test(b), '不得把 optClient 傳入 pc.updateUsers')
                 assert.strict.ok(/pc\.updateUsers\(userId,\s*rows,\s*opt\)/.test(b))
                 assert.strict.ok(/let opt = pickClientOpt\(optClient\)/.test(b), 'opt 須由 pickClientOpt(optClient) 取得(只採 baseline／returnRows)')
-                assert.strict.ok(/modeEditUsers === 'for:grups'[\s\S]*opt\.pickKeysOnly\s*=\s*\['cgrups'\]/.test(b), 'pickKeysOnly 由伺服端 modeEditUsers 設定')
+                assert.strict.ok(/let pickKeysOnly = await requireEditable\(userId, 'updateUsers'\)[\s\S]*opt\.pickKeysOnly\s*=\s*pickKeysOnly/.test(b), 'pickKeysOnly 由伺服端之編輯模式設定決定(editMode.mjs)')
                 assert.strict.ok(b.indexOf('pickClientOpt(optClient)') < b.indexOf('opt.pickKeysOnly'), '先過濾用戶端 opt, 再由伺服端加 pickKeysOnly(順序反了則用戶端可蓋掉)')
             })
 
             //perm-run01: procCore 之 updateTargets／Pemis／Grups 由「updateTabItems(..., pickClientOpt(opt))」改為先 `let optc = pickClientOpt(opt)`(同函式內, 供成功回傳 outOf 讀 returnRows 共用同一份已過濾之 opt)再傳 optc 給 updateTabItems
             it('SITE-EX-012 procCore 之 updateTargets／Pemis／Grups 以 pickClientOpt(opt) 過濾用戶端 opt(只採 baseline／returnRows)後傳入 updateTabItems; procCore 之 lockExternalRows 預設 true 並由 WWebPerm 帶入', function() {
                 for (let [fn, tb] of [['updateTargets', 'targets'], ['updatePemis', 'pemis'], ['updateGrups', 'grups']]) {
-                    let re = new RegExp(`let ${fn} = async \\(userId, rows, opt = \\{\\}\\) => \\{[\\s\\S]*?let optc = pickClientOpt\\(opt\\)[\\s\\S]*?updateTabItems\\('${tb}',\\s*userId,\\s*rows,\\s*'\\w+',\\s*optc\\)`)
+                    let re = new RegExp(`let ${fn} = async \\(userId, rows, opt = \\{\\}(?:, optSrv = \\{\\})?\\) => \\{[\\s\\S]*?let optc = pickClientOpt\\(opt\\)[\\s\\S]*?updateTabItems\\('${tb}',\\s*userId,\\s*rows,\\s*'\\w+',\\s*optc\\)`)
                     assert.strict.ok(re.test(pcode), `${fn} 須以 pickClientOpt(opt) 過濾後呼叫 updateTabItems`)
                 }
                 assert.strict.ok(/lockExternalRows = true\s*\}\)/.test(pcode), 'proc 之 lockExternalRows 預設 true')

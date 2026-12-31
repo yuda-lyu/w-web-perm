@@ -75,7 +75,7 @@ function getDelRefCount(delIds, rowsBase, holders, field, rowsRemain) {
  */
 function getDelImpact(delIds, rowsBase, holders, kind, rowsRemain) {
     let res = { nRefs: 0, nAnd: 0, nWiden: 0 }
-    if (!Object.prototype.hasOwnProperty.call(KIND_OF, kind)) {
+    if (!Object.hasOwn(KIND_OF, kind)) {
         return res
     }
     let ref = KIND_OF[kind]

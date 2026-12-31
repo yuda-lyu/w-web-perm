@@ -119,7 +119,7 @@ let TAB_LOCK_RANK = { targets: 0, pemis: 1, grups: 2, users: 3 }
  * @returns {Promise} 回傳 fn 之結果
  */
 function withTabLocks(lockTabs, keyTables, fn, held = []) {
-    let rank = (t) => (Object.prototype.hasOwnProperty.call(TAB_LOCK_RANK, t) ? TAB_LOCK_RANK[t] : Infinity)
+    let rank = (t) => (Object.hasOwn(TAB_LOCK_RANK, t) ? TAB_LOCK_RANK[t] : Infinity)
     let ts = [...new Set(keyTables)].sort((a, b) => (rank(a) - rank(b)) || (a < b ? -1 : (a > b ? 1 : 0)))
     if (held.length > 0) {
         let maxHeld = Math.max(...held.map(rank))

@@ -11,6 +11,7 @@ import arrHas from 'wsemi/src/arrHas.mjs'
 import ltdtDiffByKey from 'wsemi/src/ltdtDiffByKey.mjs'
 import ltdtmapping from 'wsemi/src/ltdtmapping.mjs'
 import getOwn from '../src/js/getOwn.mjs'
+import toId from '../src/js/toId.mjs'
 import ds from '../src/schema/index.mjs'
 import procLang from './procLang.mjs'
 import validateRowsBeforeWrite from './validateRows.mjs'
@@ -26,6 +27,13 @@ import { logText, logResKey, LOG_ERR_OPT } from './srLog.mjs'
 
 //isRowObj: 待寫入之列須為至少有一個自有可列舉鍵之物件(非 null、非陣列; 不用依 toString 判型之 iseobj, 免被 Symbol.toStringTag 偽稱)
 let isRowObj = (r) => r !== null && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).length > 0
+
+
+//idToStr: 列之 id 為有限數字者改為其字串形式(庫內即如此存放; 規則帳本 R-ORM-04), 其餘之列原樣回傳
+let idToStr = (r) => {
+    let id = toId(get(r, 'id'))
+    return (id !== null && id !== r.id) ? { ...r, id } : r
+}
 
 
 /**
@@ -117,7 +125,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
     //其餘(語系鍵字串、ORM 失敗、非預期例外)原樣轉出(由 errLog／toOutKey 處置)
     let mapGuardErr = (keyTable, userId) => (err) => {
         let k = getRejectKey(err)
-        if (typeof k === 'string' && Object.prototype.hasOwnProperty.call(kpRejectKey, k)) {
+        if (typeof k === 'string' && Object.hasOwn(kpRejectKey, k)) {
             let n = 0
             let reason = k
             if (err !== null && typeof err === 'object' && Array.isArray(err.changed)) {
@@ -197,7 +205,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
         }
 
         //prepRows: 寫入前之純函式前處理(不讀庫、不取鎖): ltdtmapping、重給 order、空值／重複檢查、主鍵正規化與重複主鍵檢查; 錯誤以 Promise.reject(語系鍵) 回報(次序與修正前同: 先於基準比對).
-        //非 pickKeysOnly 者在取鎖之前執行; pickKeysOnly(users 之 for:grups 模式)須以表鎖內新鮮讀取之庫內列為基底合併後才能前處理(見下方 write)
+        //非 pickKeysOnly 者在取鎖之前執行; pickKeysOnly 者須以表鎖內新鮮讀取之庫內列為基底合併後才能前處理(見下方 write)
         let prepRows = async (rows) => {
 
         //ltdtmapping
@@ -264,10 +272,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
 
         //主鍵之有限數字轉為其字串形式(規則帳本 R-ORM-04; w-serv-orm 1.1.11 起庫內即如此存放): ltdtDiffByKey 以嚴格比對, 未轉時 123 對不上庫內之 '123',
         //成為「刪 '123' 再新增」而重設建立者與建立時間(userId、timeCreate); 放在 ckKey 之後, targets 仍只收字串主鍵(ckKey 以 isestr 檢查 id)
-        rows = map(rows, (r) => {
-            let id = get(r, 'id')
-            return (typeof id === 'number' && Number.isFinite(id)) ? { ...r, id: String(id) } : r
-        })
+        rows = map(rows, idToStr)
 
         //pemis／grups／users 以 id 對應既有列(見下方 isNameKeyTable／users 分支, ltdtDiffByKey 以 Map(id → 列)), 送入之整表內主鍵 id(字串)不得重複, 否則同批兩列被靜默併成一列而遺失其一(unit-procCore-writeValidate WV-008、WV-DUPID);
         //targets 之 id 重複已由上方 ckKey(rows, 'id') 拒收. 四表一併檢查(perm-run01 範圍二, perm-run05 確證 users 漏了此檢查). 缺 id 之列(API 直打, 視為新增)不參與; 錯誤鍵同 validateRowsBeforeWrite 之 idDuplicate: saveRowFieldDuplicate
@@ -289,12 +294,9 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
             rowsPre = await prepRows(rows)
         }
         else {
-            //pickKeysOnly(users 之 for:grups 模式): 送入列於鎖內與庫內列合併後才前處理(prepRows), 合併以 id 為鍵(mergePickKeysOnly 的 kpIn[id] = 列, 同 id 後者覆蓋前者)——
+            //pickKeysOnly: 送入列於鎖內與庫內列合併後才前處理(prepRows), 合併以 id 為鍵(mergePickKeysOnly 的 kpIn[id] = 列, 同 id 後者覆蓋前者)——
             //送入列內同一 id 出現兩次會被靜默併成一列而遺失其一, 故在合併之前(取鎖之前, 純函式)先以相同口徑拒收(有限數字 id 與同值字串 id 視為同一個, 同合併前之正規化; perm-run01 範圍二)
-            let kIdDupIn = findDupIndex(map(rows, (r) => {
-                let id = get(r, 'id')
-                return (typeof id === 'number' && Number.isFinite(id)) ? { id: String(id) } : r
-            }), 'id', (r) => isestr(get(r, 'id')))
+            let kIdDupIn = findDupIndex(map(rows, idToStr), 'id', (r) => isestr(get(r, 'id')))
             if (kIdDupIn >= 0) {
                 srLog.error({ event: 'updateTabItems-ckKey-error', keyTable, key: 'id', msg: 'saveRowFieldDuplicate', row: kIdDupIn })
                 return Promise.reject('saveRowFieldDuplicate')
@@ -344,11 +346,8 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
         //rows: 非 pickKeysOnly 為取鎖前已前處理者; pickKeysOnly 於鎖內以新鮮讀取之庫內列為基底合併(避免與並行寫入 race)再前處理
         if (isarr1(pickKeysOnly)) {
             //有限數字 id 先轉為字串形式再與庫內對應(外審 sol R7): mergePickKeysOnly 只認非空字串 id, 數字 id(如 1)對不上庫內之 '1' 而該列指派被靜默略過卻回成功(R-ORM-04 之同一正規化, 此處原晚於合併)
-            rows = map(rows, (r) => {
-                let id = get(r, 'id')
-                return (typeof id === 'number' && Number.isFinite(id)) ? { ...r, id: String(id) } : r
-            })
-            rows = mergePickKeysOnly(ltdtOld, rows, keyDetect, pickKeysOnly)
+            rows = map(rows, idToStr)
+            rows = mergePickKeysOnly(ltdtOld, rows, 'id', pickKeysOnly) //一律以主鍵 id 對應(不用 keyDetect: grups 之 keyDetect 為 name, 列於送出後改名者會對到同名之他列)
             srLog.info({ event: 'updateTabItems-pickKeysOnly', keyTable, userId, pickKeysOnly })
             rows = await prepRows(rows)
         }
@@ -607,10 +606,11 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
     }
 
 
-    //updateGrups
-    let updateGrups = async (userId, rows, opt = {}) => {
+    //updateGrups, optSrv 為伺服端設定(WWebPerm 組入, 不接受用戶端給): pickKeysOnly 給 ['cpemis'] 時僅採納既有群組之權限指派變更(群組頁唯讀而由權限頁之「所屬群組」對話框送出; 見 editMode.mjs)
+    let updateGrups = async (userId, rows, opt = {}, optSrv = {}) => {
         let rowsAfter = null
         let optc = pickClientOpt(opt)
+        optc.pickKeysOnly = get(optSrv, 'pickKeysOnly', null)
         try {
             rowsAfter = await updateTabItems('grups', userId, rows, 'name', optc)
         }
@@ -620,7 +620,7 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
     }
 
 
-    //updateUsers, opt.pickKeysOnly 給 ['cgrups'] 時僅採納既有使用者之群組指派變更(modeEditUsers='for:grups'; 伺服端設定, WWebPerm 組入, 不接受用戶端給);
+    //updateUsers, opt.pickKeysOnly 給 ['cgrups'] 時僅採納既有使用者之群組指派變更(使用者頁為 'for:grups', 或唯讀而由群組頁之「所屬使用者」對話框送出; 伺服端設定, WWebPerm 組入, 不接受用戶端給);
     //opt.baseline／opt.returnRows 為用戶端給(其餘 opt 鍵不採納, 見 pickClientOpt 與 WWebPerm 之 kpFunExt)
     let updateUsers = async (userId, rows, opt = {}) => {
         let rowsAfter = null

@@ -23,9 +23,10 @@ let rmDir = (fd) => fs.rmSync(fd, { recursive: true, force: true, maxRetries: 20
  * @param {String} name 輸入暫存夾名稱(test/_tmp/<name>/)
  * @param {Integer} port 輸入監聽埠(須登記於 test/tools/e2ePorts.mjs 之 OTHER_TEST_PORTS)
  * @param {Object} [opt={}] 輸入 WWebPerm 之建構選項(serverPort 與 logFd 由子行程帶入)
- * @returns {Promise} 回傳 Promise, resolve 為 { base, fdCwd, ipc, rpc, readLog, waitLog, stop }
+ * @param {Function} [prepare] 輸入起動前之準備函數, 傳入子行程之目前目錄路徑(供預先放入 dist/ 之檔案)
+ * @returns {Promise} 回傳 Promise, resolve 為 { base, fdCwd, ipc, rpc, readLog, waitLog, output, stop }; output() 為子行程至今之 stdout 與 stderr
  */
-async function startRouteBackend(name, port, opt = {}) {
+async function startRouteBackend(name, port, opt = {}, prepare = () => {}) {
     let fdTmp = path.join(projRoot, 'test', '_tmp', name)
     let fdDb = path.join(fdTmp, 'db')
     let fdLog = path.join(fdTmp, 'logs')
@@ -35,6 +36,7 @@ async function startRouteBackend(name, port, opt = {}) {
     for (let fd of [fdDb, fdLog, fdCwd]) {
         fs.mkdirSync(fd, { recursive: true })
     }
+    prepare(fdCwd)
 
     //child
     let params = JSON.stringify({ dir: fdDb, logFd: fdLog, port, opt })
@@ -168,7 +170,7 @@ async function startRouteBackend(name, port, opt = {}) {
         throw new Error(`${ms} ms 內 srLog 未見預期之行; 實得 ${JSON.stringify(lines.map((o) => [o.event, o.msg])).slice(0, 600)}`)
     }
 
-    return { base, fdCwd, ipc, rpc, readLog, waitLog, stop }
+    return { base, fdCwd, ipc, rpc, readLog, waitLog, output: () => out, stop }
 }
 
 

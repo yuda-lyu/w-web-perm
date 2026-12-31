@@ -1,4 +1,5 @@
 import { isExternalRow, getLockFields, normC } from './externalRows.mjs'
+import toId from './toId.mjs'
 
 
 //清單頁(標的／權限／群組／使用者)之外部列(from 為非空字串者)前端輔助純函數(F-23; R-PRINCIPLE-00 原則 3、5; 規則帳本 R-EXT-OWN-01; ADR-037): 不依賴 Vue／DOM／語系檔,
@@ -128,8 +129,9 @@ function getExternalEdits({ keyTable, keys, rowsNew, rowsOld }) {
     let fields = [...getLockFields(keyTable, keys), 'from']
     let newById = new Map()
     ;(Array.isArray(rowsNew) ? rowsNew : []).forEach((r) => {
-        if (isObj(r) && (isStr(r.id) || (typeof r.id === 'number' && Number.isFinite(r.id)))) {
-            newById.set(String(r.id), r)
+        let id = toId(isObj(r) ? r.id : undefined)
+        if (id !== null) {
+            newById.set(id, r)
         }
     })
     let n = 0

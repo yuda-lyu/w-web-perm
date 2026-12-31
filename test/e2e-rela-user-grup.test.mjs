@@ -26,9 +26,11 @@
 import fs from 'fs'
 import assert from 'assert'
 import JSON5 from 'json5'
-import { startServersOnce, cleanup, launchBrowser, openApp, captureStableWithBox, rowBoxSel, dialogRowBoxSel, waitUntilExist, getResolvedActiveTargets, assertBaselineMatch, dismissResultModal, captureBaseSeedOnce, resetDb, restoreDbOnce, setDialogModeWithShots, dialogEnableCheckboxSel, openChipsAllWithShots, dialogChipsAllBtnSel, dialogChipsVisibleTargets, readDialogChipsRow, resizeWindowForChips, setChipsAllModeWithShots, setLang, DLG_MDI, dlgBtn, waitDialogGrid, toggleDialogEnable, clickDialogSave, clickDialogClose, waitDialogClosed, gotoUsers, gotoGrups, toggleEditMode, openBelongDialog, saveBelongAndWaitModal, assertModalMsg, updateWithDecl } from './tools/e2e-setup.mjs'
+import sortBy from 'lodash-es/sortBy.js'
+import { startServersOnce, cleanup, launchBrowser, openApp, captureStableWithBox, rowBoxSel, dialogRowBoxSel, waitUntilExist, getResolvedActiveTargets, assertBaselineMatch, dismissResultModal, captureBaseSeedOnce, resetDb, restoreDbOnce, setDialogModeWithShots, dialogEnableCheckboxSel, openChipsAllWithShots, dialogChipsAllBtnSel, dialogChipsVisibleTargets, readDialogChipsRow, resizeWindowForChips, setChipsAllModeWithShots, setLang, DLG_MDI, dlgBtn, waitDialogGrid, toggleDialogEnable, clickDialogSave, clickDialogClose, waitDialogClosed, gotoUsers, gotoGrups, toggleEditMode, openBelongDialog, saveBelongAndWaitModal, assertModalMsg, updateWithDecl, genTempSettings, restartBackend } from './tools/e2e-setup.mjs'
 //產製端與比對端同一案例管線（runBaselineCase）與截圖前篩選（createBaselineGate），規格詳 w-package-tools-e2e 之 README.md §2.1-2.2
-import { runBaselineCase, createBaselineGate } from './tools/e2eLib.mjs'
+import { runBaselineCase, createBaselineGate, LAUNCH_HOOK_TIMEOUT_MS } from './tools/e2eLib.mjs'
+import { readTables, restoreTables } from './tools/api-setup.mjs'
 
 const PICS_DIR = './test/pics/rela-user-grup'
 const LANGS = ['eng', 'cht']
@@ -693,11 +695,60 @@ if (isBaseline) {
     generateBaseline().catch((err) => { console.log('baseline 例外', err); cleanup(); process.exit(1) })
 }
 else {
+    //E2E-017: 使用者頁設為唯讀而群組頁可編輯者, 由群組頁之「所屬使用者」對話框改歸屬照常儲存, 庫內只有「所屬群組」一欄改變(規則帳本 R-EDITMODE-01)
+    //語意斷言, 不產標準圖(畫面同 E2E-005); 伺服端對其他欄位、新增、刪除不採納由 api-editModeSave ES-5 守護
+    describe('e2e-rela-user-grup 使用者頁唯讀、群組頁可編輯 (語意斷言, 不產標準圖)', function() {
+        this.timeout(300000)
+        let snap = null
+        before(async function() {
+            this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
+            await startServersOnce()
+            snap = await readTables()
+            await restartBackend(genTempSettings({ showModeEditUsers: 'n', modeEditUsers: 'n' }))
+        })
+        after(async function() {
+            this.timeout(120000)
+            await restartBackend('./settings.json')
+            if (snap !== null) {
+                await restoreTables(snap)
+            }
+        })
+        for (const lang of LANGS) {
+            it(`E2E-017-readonly-users-page [${lang}]: 使用者頁無新增鈕(唯讀); 群組頁開啟 權限群組M1 之所屬使用者、勾選 mary 後儲存 → 成功彈窗, 庫內只有 mary 之所屬群組改變`, async function() {
+                const db0 = await readTables()
+                const browser = await launchBrowser()
+                try {
+                    const page = await openApp(browser)
+                    await setLang(page, lang)
+                    await gotoUsers(page)
+                    assert.strict.equal(await page.locator('.ag-row .ag-cell[col-id="name"] input[type="checkbox"]').count(), 0, '使用者頁唯讀: 無勾選框')
+                    await gotoGrups(page)
+                    await openBelongDialog(page, 0, BELONG_DIALOG_OPT) //row 0 = 權限群組M1
+                    await toggleDialogEnable(page, 1) //row 1 = mary; 第一輪(eng)勾選、第二輪(cht)取消勾選
+                    await saveBelongAndWaitModal(page)
+                    await assertModalMsg(page, 'userSaveUsersSuccess')
+                    await dismissResultModal(page)
+                }
+                finally {
+                    await browser.close().catch(() => {})
+                }
+                const db1 = await readTables()
+                //order 之數值於每次存檔依現有次序重編為 1 起(種子為 0 起), 故只比列之先後
+                const strip = (rows) => sortBy(rows, 'order').map((v) => ({ ...v, order: null, cgrups: null, userIdUpdate: null, timeUpdate: null }))
+                assert.deepStrictEqual(strip(db1.users), strip(db0.users), '使用者表之其他欄位、列與先後不變')
+                const cgrupsOf = (rows, id) => rows.find((v) => v.id === id).cgrups
+                assert.deepStrictEqual(db1.users.filter((v) => v.cgrups !== cgrupsOf(db0.users, v.id)).map((v) => v.name), ['mary'], '只有 mary 之所屬群組改變')
+                const m1 = (rows) => (JSON5.parse(rows.find((v) => v.name === 'mary').cgrups)['權限群組M1'] || {}).isActive === 'y'
+                assert.strict.equal(m1(db1.users), !m1(db0.users), 'mary 對 權限群組M1 之歸屬已依勾選改變')
+                assert.deepStrictEqual([db1.grups, db1.pemis], [db0.grups, db0.pemis], '群組表、權限表不變')
+            })
+        }
+    })
     for (const lang of LANGS) {
         describe(`e2e-rela-user-grup (${lang})`, function() {
             this.timeout(180000)
             before(async function() {
-                this.timeout(200000)
+                this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
                 await startServersOnce()
                 if (!BASE_SEED) { BASE_SEED = await captureBaseSeedOnce('users') }
             })

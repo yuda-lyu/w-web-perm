@@ -18,6 +18,7 @@ import path from 'path'
 import { isDeepStrictEqual } from 'util'
 import getDb from 'w-serv-orm/src/getDb.mjs'
 import now2strp from 'wsemi/src/now2strp.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { buildReport, formatReport } from './authRefsAudit.mjs'
 import { isJsonLossy } from './fromTools.mjs'
 
@@ -27,7 +28,7 @@ const HOLDERS = ['users', 'grups', 'pemis']
 
 
 let arr = (v) => (Array.isArray(v) ? v : [])
-let msgOf = (err) => (err && err.message ? err.message : String(err))
+let msgOf = (err) => getErrorMessage(err)
 let byId = (rows) => new Map(arr(rows).map((r) => [r.id, r]))
 
 

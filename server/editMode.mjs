@@ -29,19 +29,35 @@ const SAVE_PAGES = Object.freeze({
 })
 
 
+//PICK_KEYS: 由他頁開啟之對話框所能改之欄位(「所屬使用者」只改 users.cgrups,「所屬群組」只改 grups.cpemis)
+const PICK_KEYS = Object.freeze({
+    updateGrups: Object.freeze(['cpemis']),
+    updateUsers: Object.freeze(['cgrups']),
+})
+
+
 /**
- * 建立「寫入函數是否有可編輯之畫面」之判定函數
+ * 建立「寫入函數可採納哪些變更」之判定函數
+ *
+ * 該表自己之頁(SAVE_PAGES 之首項)可編輯者採納全部變更; 自己之頁唯讀而他頁可編輯者, 畫面只能由他頁之對話框改一個指派欄, 故只採納該欄, 其餘欄位、新增、刪除與順序以資料庫現值為準;
+ * 使用者頁為 'for:grups' 者該頁亦只能改 cgrups, 同樣只採納該欄
  *
  * @param {Object} kpMode 輸入四個清單頁之設定值物件, 如 { targets: { showMode, mode }, pemis, grups, users }
- * @returns {Function} 回傳 (funcName) => Boolean, 能送出該函數之畫面皆唯讀, 或非所列之寫入函數時回傳 false
+ * @returns {Function} 回傳 (funcName) => Object, 內含 editable(布林, 能送出該函數之畫面皆唯讀, 或非所列之寫入函數時為 false)與 pickKeys(只採納之欄位名陣列, null 為採納全部變更)
  */
 function createFuncEditable(kpMode) {
+    let modeOf = (page) => [page, get(kpMode, `${page}.showMode`), get(kpMode, `${page}.mode`)]
     return (funcName) => {
-        let pages = Object.prototype.hasOwnProperty.call(SAVE_PAGES, funcName) ? SAVE_PAGES[funcName] : []
-        return pages.some((page) => isPageEditable(page, get(kpMode, `${page}.showMode`), get(kpMode, `${page}.mode`)))
+        let pages = Object.hasOwn(SAVE_PAGES, funcName) ? SAVE_PAGES[funcName] : []
+        if (!pages.some((page) => isPageEditable(...modeOf(page)))) {
+            return { editable: false, pickKeys: null }
+        }
+        let [own, showMode, mode] = modeOf(pages[0])
+        let isFull = isPageEditable(own, showMode, mode) && !(own === 'users' && mode === 'for:grups')
+        return { editable: true, pickKeys: isFull ? null : [...PICK_KEYS[funcName]] }
     }
 }
 
 
-export { isPageEditable, SAVE_PAGES }
+export { isPageEditable, SAVE_PAGES, PICK_KEYS }
 export default createFuncEditable

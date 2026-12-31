@@ -21,7 +21,7 @@ import fs from 'fs'
 import assert from 'assert'
 import JSON5 from 'json5'
 import { startServersOnce, cleanup, launchBrowser, openApp, captureStableWithBox, rowBoxSel, waitUntilExist, getResolvedActiveTargets, assertBaselineMatch, typeIntoCell, captureBaseSeedOnce, resetDb, restoreDbOnce, resetDbTables, restoreDbTablesOnce, setLang, MDI, iconBtn, gotoPemis, checkRow, toggleEditMode, editSwitchLoc, clickAdd, cellHasWarn, clickSave, saveAndWaitModal, assertModalMsg, expTemplate, answerConfirm } from './tools/e2e-setup.mjs'
-import { runBaselineCase, createBaselineGate, gridContentBox, itemsUnionBox } from './tools/e2eLib.mjs'
+import { runBaselineCase, createBaselineGate, gridContentBox, itemsUnionBox, LAUNCH_HOOK_TIMEOUT_MS } from './tools/e2eLib.mjs'
 
 const PICS_DIR = './test/pics/pemis'
 const LANGS = ['eng', 'cht']
@@ -412,7 +412,7 @@ else {
         describe(`e2e-pemis (${lang})`, function() {
             this.timeout(180000)
             before(async function() {
-                this.timeout(200000)
+                this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
                 await startServersOnce()
                 //擷取 BASE_SEED 一次（用臨時 browser）
                 if (!BASE_SEED) { BASE_SEED = await captureBaseSeedOnce('pemis') }

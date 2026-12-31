@@ -1,6 +1,6 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
-import isearr from 'wsemi/src/isearr.mjs'
+import isarr1 from 'wsemi/src/isarr1.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import clearXSS from 'wsemi/src/clearXSS.mjs'
 import genIDSeq from 'wsemi/src/genIDSeq.mjs'
@@ -11,6 +11,7 @@ import planRefChanges, { REF_OF, diffRefTargets } from '../src/js/refCascade.mjs
 import { SERVER_FIELDS } from '../src/js/externalRows.mjs'
 import { findDupIndex, findKeyOtherFrom, withTabLocks, mapKeyOf, checkMapKeyBatch, findLoginIdClashDetail } from './keyCheck.mjs'
 import { checkCascadePlan, writeWithCascade } from './cascadeWrite.mjs'
+import getSaveFail from './getSaveFail.mjs'
 import { markHasKey, keepAssignOnMissing, keepAssignByEntity, countSrcKeyRenumber } from './syncKeep.mjs'
 import { toOutKey, isRowObj } from './procCore.mjs'
 import { logText, logResKey, LOG_ERR_OPT } from './srLog.mjs'
@@ -34,7 +35,6 @@ import { logText, logResKey, LOG_ERR_OPT } from './srLog.mjs'
 //  補償亦失敗 → saveWriteFail ＋ srLog(syncAndReplaceTabs-restore-error), 由稽核工具人工處置.
 
 
-let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 let isEmptyV = (v) => v === undefined || v === null || v === ''
 
 
@@ -108,9 +108,9 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             }
             let fromLog = logText(from) //請求本文之來源名稱(使用端自填): 單行化並限長後才寫 srLog
 
-            //rows: 空批次拒收(清空某來源須另以明確操作, 防誤清源, ADR-008)
+            //rows: 空批次拒收(清空某來源須另以明確操作, 防誤清源, ADR-008); 內含無效列者由下方逐列檢查拒收, 記錄帶原因與列號
             let rowsIn = get(inp, 'rows', [])
-            if (!isearr(rowsIn)) {
+            if (!isarr1(rowsIn)) {
                 logError('invalidRows')
                 return Promise.reject(`invalidRows`)
             }
@@ -124,7 +124,7 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
 
             //idNotAllowed: 內部主鍵 id 由本系統產生, 外部不得指定(含空值; 規格第 9 節): 任一列帶有 id 鍵 → 整批拒收、零寫入. 先於 srcKey 檢查——
             //仍送 id 者多為舊呼叫方式(以 id 代 srcKey), 先提示移除 id, 再提示補 srcKey
-            let kId = rowsIn.findIndex((v) => hasOwn(v, 'id'))
+            let kId = rowsIn.findIndex((v) => Object.hasOwn(v, 'id'))
             if (kId >= 0) {
                 logError('idNotAllowed', { from: fromLog, row: kId, field: 'id' })
                 return Promise.reject(`idNotAllowed`)
@@ -344,7 +344,7 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             //是否須改寫引用端只依本表新舊列判定(diffRefTargets), 持有本表鎖之下即可決定是否再取引用端表之鎖(R-WRITE-LOCK-02); 取齊鎖之後才讀取引用端、規劃與預檢
             let rowsPlan = null
             let kind = null
-            if (hasOwn(REF_OF, keyTable)) {
+            if (Object.hasOwn(REF_OF, keyTable)) {
                 let survivors = sameFrom.filter((r) => matchedIds.has(r.id)).map((r) => postById.get(r.id) || r)
                 rowsPlan = { rowsOld: objs, rowsNew: [...others, ...survivors, ...adds] }
                 kind = diffRefTargets({ keyTable, rowsOld: rowsPlan.rowsOld, rowsNew: rowsPlan.rowsNew, opt: { cascadeRename } })
@@ -390,10 +390,7 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
                         }
                         let back = [...dels, ...updPre].map((r) => ({ ...r }))
                         if (back.length > 0) {
-                            let rs = await woItems[keyTable].save(back, { merge: false })
-                            if (Array.isArray(rs) ? rs.some((v) => v && v.ok === 0) : (rs !== null && typeof rs === 'object' && rs.ok === 0)) { //逐筆結果陣列(或單一結果物件)有 ok:0 即還原失敗(外審 beam#1)
-                                okUndo = false
-                            }
+                            okUndo = getSaveFail(await woItems[keyTable].save(back, { merge: false }), back.length) === '' //須逐筆確認成功才算已還原(外審 beam#1)
                         }
                     }
                     catch (errUndo) {

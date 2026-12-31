@@ -358,6 +358,24 @@ describe('unit-procCore-updateTabItems (後台整表寫入之雙擊防護, ADR-0
     })
 
 
+    //R-EDITMODE-01: 群組頁唯讀時, 伺服端以 updateGrups 之第 4 引數限定只採納既有群組之 cpemis(依主鍵對應, 名稱同時被改者亦同); 用戶端 opt 帶同名鍵者不生效
+    it('UNIT-UTI-014 updateGrups 之伺服端設定 pickKeysOnly=[\'cpemis\'] → 只採納既有群組之 cpemis, 其餘欄與新列不採納; 未給或由用戶端 opt 給者整表採納', async function() {
+        let cpemis = '{"權限P1":{"mode":"OR","isActive":"y"}}'
+        let send = async (...args) => {
+            let { seed, woItems, pc, cst } = createEnv()
+            let rows = [{ ...cloneDeep(seed.grups[0]), name: '改名', description: '改說明', cpemis }, cloneDeep(seed.grups[1]), newRow('grups', '014')]
+            await pc.updateGrups('id-admin', rows, ...args)
+            cst.clear()
+            return JSON.parse(woItems.grups.snapshot()).sort((a, b) => a.order - b.order).map((r) => [r.name, r.description, r.cpemis])
+        }
+        assert.strict.deepEqual(await send({}, { pickKeysOnly: ['cpemis'] }), [['權限群組M1', '', cpemis], ['權限群組M2', '', '{}']])
+        let all = [['改名', '改說明', cpemis], ['權限群組M2', '', '{}'], ['新增-014', '', '']] //新列之 cpemis 照送出值(funNew 預設空字串)存入
+        assert.strict.deepEqual(await send(), all)
+        assert.strict.deepEqual(await send({}, { pickKeysOnly: null }), all)
+        assert.strict.deepEqual(await send({ pickKeysOnly: ['cpemis'] }), all)
+    })
+
+
     //R-KEY-01／R-AUTH-PATH-01: 「新增列已存在即拒絕」之查表鍵為資料庫 id(使用者資料), 查表容器須無原型;
     //修前以一般物件 {} 為容器, id='__proto__' 時 kpIdOld['__proto__']=true 被忽略, 已存在之 __proto__ 列不被偵測(constructor 等其他原型鍵名本就偵測得到)
     it('UNIT-UTI-011 標的 id 為 __proto__／constructor／toString 之既有列被標 _isNew 再送 → saveNewRowExists(查表容器無原型)', async function() {

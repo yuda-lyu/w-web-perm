@@ -169,4 +169,49 @@ describe('unit-fetchJson-sdk', function() {
         await assert.rejects(() => provideTabs(`${base}/echo`, 'nope', 'f', rows), (e) => e === 'invalidKeyTable')
     })
 
+    //provideTabs 之引數於入口檢核: 無效者以固定鍵 reject(不同步拋錯), 不送出請求; 鍵名同伺服端對同一情形之回覆(invalidFrom、invalidRows)
+    it('FJ-015-provideTabs-invalid-args', async function() {
+        let url = `${base}/echo?keyTable=grups&token=tk`
+        let rows = [{ srcKey: 'k1', name: 'n' }]
+        let cases = [
+            ...[undefined, null, '', 5, {}, 'ftp://127.0.0.1/x', 'http:///x', 'javascript:1', 'a b', new URL(url)].map((v) => [[v, 'grups', 'f', rows], 'invalidUrl']),
+            ...[undefined, null, '', 5, {}, ['f']].map((v) => [[url, 'grups', v, rows], 'invalidFrom']),
+            ...[undefined, null, '', 'x', 5, {}, [], { length: 1, 0: rows[0] }].map((v) => [[url, 'grups', 'f', v], 'invalidRows']),
+            ...[undefined, null, '', 5, {}, 'nope', '__proto__', 'constructor'].map((v) => [[url, v, 'f', rows], 'invalidKeyTable']),
+        ]
+        lastReq = null
+        for (let [args, key] of cases) {
+            let r = null
+            assert.doesNotThrow(() => {
+                r = provideTabs(...args)
+            })
+            assert.strict.equal(await r.then(() => 'resolved', (e) => e), key, JSON.stringify(args.map(String)))
+        }
+        assert.strict.equal(lastReq, null, '無效者不得送出請求')
+        //對照: 有效者照送
+        assert.strict.equal(await provideTabs(url, 'grups', 'f', rows), 'echoed')
+        assert.strict.deepEqual(JSON.parse(lastReq.body), { from: 'f', rows })
+    })
+
+    //瀏覽器端可給同源之相對網址: 檢核通過而原樣交給 fetch(node 之 fetch 不收相對網址, 故以替身記錄)
+    it('FJ-016-provideTabs-relative-url', async function() {
+        let rows = [{ srcKey: 'k1', name: 'n' }]
+        let urls = ['/syncAndReplaceTabs?keyTable=grups&token=tk', './syncAndReplaceTabs', 'sub/syncAndReplaceTabs?x=1']
+        let got = []
+        let fetchOri = globalThis.fetch
+        globalThis.fetch = async (url) => {
+            got.push(url)
+            return new Response(JSON.stringify({ state: 'success', msg: 'stub' }), { status: 200 })
+        }
+        try {
+            for (let url of urls) {
+                assert.strict.equal(await provideTabs(url, 'grups', 'f', rows), 'stub', url)
+            }
+        }
+        finally {
+            globalThis.fetch = fetchOri
+        }
+        assert.strict.deepEqual(got, urls)
+    })
+
 })

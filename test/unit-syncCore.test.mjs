@@ -350,6 +350,7 @@ describe('unit-syncCore (外部匯入依 srcKey 差異同步, perm-run03, R-IMPO
             ['非物件列', [G('a', 'GA'), 'str'], 'invalidRows'],
             ['空物件列', [{}], 'invalidRows'],
             ['空批次', [], 'invalidRows'],
+            ['唯一一列為 null', [null], 'invalidRows'],
         ]
         for (let [title, rows, key] of cases) {
             it(`SC-I7-grups ${title} → ${key}、零寫入  [spec §5.2、§9、§10 I7／I8／I13]`, async function() {
@@ -357,6 +358,17 @@ describe('unit-syncCore (外部匯入依 srcKey 差異同步, perm-run03, R-IMPO
                 await assertRejected(env, 'grups', 'appX', rows, key)
             })
         }
+
+        it('SC-I7-reason 內含無效列之批次: srLog 帶固定原因 rowInvalid 與該列之列號(含唯一一列為 null、空字串、空物件者), 不含列內容; 空批次與非陣列無列號', async function() {
+            for (let [rows, row] of [[[null], 0], [[undefined], 0], [[''], 0], [[{}], 0], [[[]], 0], [[G('a', 'GA'), 'secret-row'], 1], [[], undefined], ['secret-row', undefined]]) {
+                let env = createEnv()
+                await assertRejected(env, 'grups', 'appX', rows, 'invalidRows')
+                let ls = env.logs.filter((l) => l.event === 'syncAndReplaceTabs-error')
+                assert.strictEqual(ls.length, 1)
+                assert.deepStrictEqual([ls[0].msg, ls[0].reason, ls[0].from, ls[0].row], row === undefined ? ['invalidRows', undefined, undefined, undefined] : ['invalidRows', 'rowInvalid', 'appX', row])
+                assert.ok(!JSON.stringify(ls).includes('secret-row'))
+            }
+        })
 
         it('SC-I7-all 四表皆適用同一組檢查(users／pemis／targets 缺 srcKey 與送 id 皆整批拒收且零寫入)', async function() {
             for (let kt of ['users', 'pemis', 'targets']) {
@@ -603,6 +615,28 @@ describe('unit-syncCore (外部匯入依 srcKey 差異同步, perm-run03, R-IMPO
             assert.strictEqual(r.ok, false)
             assert.strictEqual(r.v, 'saveWriteFail')
             assert.ok(env.logs.some((l) => l.event === 'syncAndReplaceTabs-restore-error'), '記補償失敗')
+        })
+
+        it('SC-I12-undoUnconfirmed 補償之寫入結果無法逐筆確認成功(無回傳、非陣列、筆數不足) → 不得記為已還原: 回 saveWriteFail 並記 restore-error', async function() {
+            for (let rsBack of [undefined, { ok: 0 }, [], [{ n: 1 }]]) {
+                let env = createEnv({
+                    seed: (s) => {
+                        s.users.push({ ...ds.users.funNew(), ...AUDIT, id: 'id-x1', order: 3, name: 'ua', email: 'ua@e.com', from: 'appX', srcKey: 'a', cgrups: '{}', isAdmin: 'n', isActive: 'y' })
+                        s.users.push({ ...ds.users.funNew(), ...AUDIT, id: 'id-x2', order: 4, name: 'ub', email: 'ub@e.com', from: 'appX', srcKey: 'b', cgrups: '{}', isAdmin: 'n', isActive: 'y' })
+                    },
+                    fail: { users: { delIds: ['id-x2'] } },
+                })
+                let save0 = env.woItems.users.save
+                env.woItems.users.save = async (...a) => {
+                    let isBack = a[1] && a[1].merge === false //補償以整列覆寫寫回
+                    let r = await save0.apply(env.woItems.users, a)
+                    return isBack ? rsBack : r
+                }
+                let r = await sync(env, 'users', 'appX', [U('c', 'uc', { cgrups: '{}' })])
+                assert.deepStrictEqual(r, { ok: false, v: 'saveWriteFail' }, `補償回傳 ${JSON.stringify(rsBack)}`)
+                assert.strictEqual(env.logs.filter((l) => l.event === 'syncAndReplaceTabs-restore-error').length, 1)
+                assert.strictEqual(env.logs.filter((l) => l.event === 'syncAndReplaceTabs-restored').length, 0)
+            }
         })
     })
 

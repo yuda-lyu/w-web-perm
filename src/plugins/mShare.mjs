@@ -3,16 +3,9 @@ import JSON5 from 'json5'
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
 import map from 'lodash-es/map.js'
-import join from 'lodash-es/join.js'
 import size from 'lodash-es/size.js'
-import find from 'lodash-es/find.js'
 import filter from 'lodash-es/filter.js'
-import takeRight from 'lodash-es/takeRight.js'
-import dropRight from 'lodash-es/dropRight.js'
-import sortBy from 'lodash-es/sortBy.js'
-import sep from 'wsemi/src/sep.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import haskey from 'wsemi/src/haskey.mjs'
 import getDiagShape from 'wsemi/src/getDiagShape.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import eachOwn from '../js/eachOwn.mjs'
@@ -249,7 +242,7 @@ function getUserRules(user, grups, pemis, targets) {
         let objs = [obj1, obj2]
         each(objs, (obj) => {
             eachOwn(obj, (v, k) => {
-                if (!haskey(kp, k)) {
+                if (!Object.hasOwn(kp, k)) {
                     kp[k] = 'n'
                 }
                 if (kp[k] === 'y' || v === 'y') {
@@ -297,7 +290,7 @@ function getUserRules(user, grups, pemis, targets) {
                 return true //跳出換下一個
             }
             //同一項內(陣列形式)重複列同名規則: 所有列皆 y 才 y(任一列非 y 即 n), 與列之順序無關(R-AUTH-MERGE-00 第 4 條; 舊規則為後者覆蓋前者, 結果隨順序而異)
-            kpRule[k] = haskey(kpRule, k) ? ((kpRule[k] === 'y' && vv.isActive === 'y') ? 'y' : 'n') : vv.isActive
+            kpRule[k] = Object.hasOwn(kpRule, k) ? ((kpRule[k] === 'y' && vv.isActive === 'y') ? 'y' : 'n') : vv.isActive
         })
         return kpRule
     }

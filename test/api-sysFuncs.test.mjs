@@ -1,7 +1,7 @@
 //api-sysFuncs.test.mjs — 框架系統函數之身分關卡: `[sys:getFuncList]` / `[sys:getTableTags]` / `[sys:polling]` × 呼叫者 × 新／舊協定(perm-run01 本輪, 任務 20261025161334; R-SYSFUNCS-01)
 //
-// 規格: C:\opensrcOper\dspec\使用者身分驗證原則.md 二.7、二.8(系統函數依作用分類: 只回名稱等公開資訊者可公開, 其餘須身分; 框架預設三者公開〔相容〕, 使用方於前端改用新元件之同一版本顯式設定);
-//       規則帳本 R-SYSFUNCS-01(sgud/rule/rulebook_security.md); 先例 w-web-task 1.0.37(只公開 getFuncList)。
+// 規格: <主控專案>/dspec/使用者身分驗證原則.md 二.7、二.8(系統函數依作用分類: 只回名稱等公開資訊者可公開, 其餘須身分; 框架預設三者公開〔相容〕, 使用方於前端改用新元件之同一版本顯式設定);
+//       規則帳本 R-SYSFUNCS-01(sgud/rule/rulebook_security_token.md); 先例 w-web-task 1.0.37(只公開 getFuncList)。
 // 本套件設定: `sysFuncsPublic: ['[sys:getFuncList]']`(server/WWebPerm.mjs); `getUserIdByToken` 為真實反查(與 task 同型)且對空 token / 非系統管理者 fail-closed——
 //   故「公開 getFuncList」在本套件只是設定之表述, 實際仍須有效系統管理者身分(連線閘 verifyConn 先擋; 本體 token 再經 getUserIdByToken)。登入前不連線: src/main.js 之 `useWaitToken: true`
 //   使前端元件在有 token 之前不輪詢、不呼叫任何系統函數(unit-sysFuncsSite 守護; 真瀏覽器見 spec/evidence/perm-run01-20261025/)。
@@ -19,7 +19,7 @@
 // 邊界(外審 sol F1): 本體 token 非字串(cstr 轉為空字串或數字字串, 一律被拒)、輪詢 clientId 缺失／非字串、函數輸入封裝缺鍵或型別錯、函數名大小寫／空白／未知名稱——皆不得放行。
 // 已知範圍外(框架): clientId 過長之資源邊界(w-serv-broadcast 只檢查非空字串)、clientLeave 延後送達與重新在線之交錯(外審 sol F3 推測), 見報告備查。
 //
-// 跑法(需測試鎖): node C:/opensrcOper/tools/quiet-run.mjs --name tsysf --lock --timeout 1800 -- npx mocha --no-parallel test/api-sysFuncs.test.mjs --timeout 300000
+// 跑法(需測試鎖): node <主控專案>/tools/quiet-run.mjs --name tsysf --lock --timeout 1800 -- npx mocha --no-parallel test/api-sysFuncs.test.mjs --timeout 300000
 import assert from 'assert'
 import obj2u8arr from 'wsemi/src/obj2u8arr.mjs'
 import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'

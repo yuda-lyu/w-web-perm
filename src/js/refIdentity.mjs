@@ -1,5 +1,6 @@
 import { REF_OF, keyOf, entName, decodeKp, listEntries } from './refCascade.mjs'
 import { checkSubject } from './draftSync.mjs'
+import toId from './toId.mjs'
 
 
 //正反向關聯之「被引用實體身分」檢查(perm-run02 範圍一; 使用者 2026-10-23 裁示「正反關聯與主體身份檢查, 應該是前後端都要做」; R-PRINCIPLE-00 原則 4、6; 規則帳本 R-SUBJECT-ID-01、R-REF-IDENTITY-01; ADR-037 Update(perm-run02)):
@@ -14,9 +15,9 @@ import { checkSubject } from './draftSync.mjs'
 //targets 之 id 即名稱(主鍵＝標的名稱, 外部同步每次以同 id 重寫列), 故其身分定義即 id: 檢查涵蓋「已被刪除」, 刪除後同 id 重建依定義是同一實體(見 R-REF-IDENTITY-01 規則 5).
 
 
-let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 let isStr = (v) => typeof v === 'string'
 let isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+let idOf = (r) => toId(isPlain(r) ? r.id : undefined)
 
 
 //MAX_DECL／MAX_IDS: 宣告筆數與每名稱之 id 數上限(防濫用; 正常使用遠小於此)
@@ -38,22 +39,14 @@ Object.keys(REF_OF).forEach((t) => {
  * @returns {Object|null} 回傳 { table, field, kind }; 該表無授權引用欄(如 targets)或表名不識回 null
  */
 function getRefTarget(keyTable) {
-    return (isStr(keyTable) && hasOwn(REF_TARGET_OF, keyTable)) ? REF_TARGET_OF[keyTable] : null
-}
-
-
-//toId: 列之 id 取字串形式(字串原樣; 有限數字取其字串, 同伺服端寫入前之主鍵正規化), 否則 null
-let toId = (r) => {
-    let id = isPlain(r) ? r.id : undefined
-    if (isStr(id)) {
-        return id
-    }
-    return (typeof id === 'number' && Number.isFinite(id)) ? String(id) : null
+    return (isStr(keyTable) && Object.hasOwn(REF_TARGET_OF, keyTable)) ? REF_TARGET_OF[keyTable] : null
 }
 
 
 /**
  * 授權字串內「啟用中」之引用名稱集合(isActive 為 'y' 者; 壞 JSON、空字串、非容器皆不計; cgrups／cpemis('ref')之非字串名稱不計, crules('rule')之名稱依屬性鍵轉型〔getPropKey, 如數字 5 → '5'〕計入, 與伺服端 mergeRules 之比對鍵口徑一致)
+ *
+ * 同一名稱出現多筆(陣列形式)時, 與伺服端合併結果一致(R-AUTH-MERGE-00): crules 任一筆非 'y' 即為停用; cgrups／cpemis 之停用項不參與合併, 有一筆為 'y' 即為啟用
  *
  * @param {String} str 輸入授權字串(JSON5)
  * @param {String} kind 輸入引用種類, 'ref'(cgrups／cpemis)或 'rule'(crules)
@@ -65,11 +58,15 @@ function activeNames(str, kind) {
     if (kp === null) {
         return out
     }
+    let off = new Set() //有任一筆非啟用之名稱
     listEntries(kp, kind).forEach((e) => {
-        if (e.key !== null && e.isActive === 'y') {
-            out.add(e.key)
+        if (e.key !== null) {
+            (e.isActive === 'y' ? out : off).add(e.key)
         }
     })
+    if (kind === 'rule') {
+        off.forEach((k) => out.delete(k))
+    }
     return out
 }
 
@@ -137,14 +134,14 @@ function removedActiveNames(keyTable, rowOld, rowNew) {
 function collectNewNames({ keyTable, rowsNew, rowsOld }) {
     let byId = new Map()
     ;(Array.isArray(rowsOld) ? rowsOld : []).forEach((r) => {
-        let id = toId(r)
+        let id = idOf(r)
         if (id !== null) {
             byId.set(id, r)
         }
     })
     let out = new Set()
     ;(Array.isArray(rowsNew) ? rowsNew : []).forEach((r) => {
-        let id = toId(r)
+        let id = idOf(r)
         let old = (id !== null && byId.has(id)) ? byId.get(id) : null
         newActiveNames(keyTable, old, r).forEach((n) => out.add(n))
     })
@@ -164,14 +161,14 @@ function collectNewNames({ keyTable, rowsNew, rowsOld }) {
 function collectChangedNames({ keyTable, rowsNew, rowsOld }) {
     let byId = new Map()
     ;(Array.isArray(rowsOld) ? rowsOld : []).forEach((r) => {
-        let id = toId(r)
+        let id = idOf(r)
         if (id !== null) {
             byId.set(id, r)
         }
     })
     let out = new Set()
     ;(Array.isArray(rowsNew) ? rowsNew : []).forEach((r) => {
-        let id = toId(r)
+        let id = idOf(r)
         let old = (id !== null && byId.has(id)) ? byId.get(id) : null
         newActiveNames(keyTable, old, r).forEach((n) => out.add(n))
         removedActiveNames(keyTable, old, r).forEach((n) => out.add(n))
@@ -192,7 +189,7 @@ function idsOfName(refRows, refTable, name) {
     let s = new Set()
     ;(Array.isArray(refRows) ? refRows : []).forEach((r) => {
         let n = entName(r, refTable)
-        let id = toId(r)
+        let id = idOf(r)
         if (n !== null && id !== null && keyOf(n, refTable === 'targets' ? 'rule' : 'ref') === name) {
             s.add(id)
         }

@@ -1,5 +1,6 @@
 import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import clearXSS from 'wsemi/src/clearXSS.mjs'
 import eachOwn from '../src/js/eachOwn.mjs'
 
@@ -46,14 +47,14 @@ function validateRowsBeforeWrite(rows, opt = {}) {
         return { reason: 'rowsInvalid', k: -1, field: '' }
     }
 
+    //rd
+    let rd = getOptReader('validateRowsBeforeWrite', opt)
+
     //idRequired
-    let idRequired = get(opt, 'idRequired', false) === true
+    let idRequired = rd('idRequired', false, (v) => v === true || v === false, 'true or false', 'false')
 
     //rowsIdOnly
-    let rowsIdOnly = get(opt, 'rowsIdOnly', [])
-    if (!Array.isArray(rowsIdOnly)) {
-        rowsIdOnly = []
-    }
+    let rowsIdOnly = rd('rowsIdOnly', [], Array.isArray, 'an array', '[]')
 
     //kpId, 無原型之查表容器: 主鍵為使用者資料, 一般物件之原型鍵(constructor、toString、__proto__)會被誤判為已存在(規則帳本 R-KEY-01)
     let kpId = Object.create(null)

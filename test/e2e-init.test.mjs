@@ -31,8 +31,8 @@
 import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
-import { cleanup, launchBrowser, captureStableWithBox, apiBaseUrl, genTempSettings, restartBackend, assertBaselineMatch } from './tools/e2e-setup.mjs'
-import { runBaselineCase, createBaselineGate, openCasePage, itemsUnionBox } from './tools/e2eLib.mjs'
+import { startServersOnce, cleanup, launchBrowser, captureStableWithBox, apiBaseUrl, baseUrl, genTempSettings, restartBackend, assertBaselineMatch, warmBrowserOnce } from './tools/e2e-setup.mjs'
+import { runBaselineCase, createBaselineGate, openCasePage, itemsUnionBox, LAUNCH_HOOK_TIMEOUT_MS } from './tools/e2eLib.mjs'
 import { urlSync, TOKEN_APP, TOKEN_MEMBER, TOKEN_PETER, TOKEN_DENY, readTables, restoreTables, editTableRows, cleanExternalFixtures } from './tools/api-setup.mjs'
 
 
@@ -292,8 +292,10 @@ else {
     describe('Init E2E — 應用啟動畫面（server 注入語系）', function() {
         this.timeout(120000)
 
-        before(function() {
+        before(async function() {
+            this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
             ensureIndexTmpl()
+            await warmBrowserOnce()
         })
 
         after(async function() {
@@ -544,5 +546,40 @@ else {
                 }
             })
         }
+
+        //E2E-009（spec 流程_應用啟動與登入 E2E-009）: 以含檔名之網址(/index.html)開啟後台, 登入與資料載入與以 / 開啟相同。語意斷言, 不產標準圖(畫面見 E2E-003)。
+        //  被測為 src/main.js 之連線網址, 故開 dev server(baseUrl 讀 src/; apiBaseUrl 讀已建置之 dist/)。修前: 連線網址為「…/index.html」, 登入請求打到 /index.html/api/… 而登入不成。
+        it('E2E-009-open-by-index: 以 /index.html 開啟 → 登入成功、四表筆數與所打之登入網址皆與以 / 開啟相同', async function() {
+            this.timeout(400000)
+            await startServersOnce()
+            const open = async (p) => {
+                const browser = await launchBrowser()
+                try {
+                    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+                    const logins = []
+                    page.on('request', (r) => {
+                        if (r.url().includes('getUserByToken')) {
+                            logins.push(new URL(r.url()).pathname)
+                        }
+                    })
+                    await page.goto(`${baseUrl}${p}?token=sys`, { waitUntil: 'domcontentloaded', timeout: 120000 })
+                    await page.waitForFunction(() => {
+                        const st = window.$vo && window.$vo.$store && window.$vo.$store.state
+                        return !!(st && st.connState === 'csLogin' && st.webInfor && st.syncState === true && ['targets', 'pemis', 'grups', 'users'].every((k) => (st[k] || []).length > 0))
+                    }, null, { timeout: 60000 })
+                    const counts = await page.evaluate(() => ['targets', 'pemis', 'grups', 'users'].map((k) => window.$vo.$store.state[k].length))
+                    //進入後台殼層, 見「使用者」頁籤
+                    await page.waitForFunction(() => (document.body.innerText || '').includes(window.$vo.$t('mmUsers')), null, { timeout: 30000 })
+                    return { logins: [...new Set(logins)], counts }
+                }
+                finally {
+                    await browser.close().catch(() => {})
+                }
+            }
+            const byRoot = await open('/')
+            assert.strictEqual(byRoot.logins.length, 1, `前提: 以 / 開啟者有登入請求, 實得 ${JSON.stringify(byRoot)}`)
+            const byIndex = await open('/index.html')
+            assert.deepStrictEqual(byIndex, byRoot)
+        })
     })
 }

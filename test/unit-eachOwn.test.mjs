@@ -189,7 +189,7 @@ describe('unit-eachOwn (R-OBJ-ITER-01)', function() {
         has(vr, 'eachOwn(rows, (v, k) =>', 2) //主鍵檢查與欄位標記檢查
         has(vr, 'eachOwn(rowsIdOnly, (v) =>', 1)
         has(vr, 'eachOwn(v, (vv, kk) =>', 1) //列物件之欄位
-        assert.strict.ok(/Array\.isArray\(rows\)/.test(vr) && /Array\.isArray\(rowsIdOnly\)/.test(vr), 'rows／rowsIdOnly 以 Array.isArray 判真陣列(不用 isarr)')
+        assert.strict.ok(/Array\.isArray\(rows\)/.test(vr) && /rd\('rowsIdOnly', \[\], Array\.isArray,/.test(vr), 'rows／rowsIdOnly 以 Array.isArray 判真陣列(不用 isarr)')
         assert.strict.ok(!/\bisarr\(|\biseobj\(/.test(vr), '不用依 toString 判型之 isarr／iseobj')
 
         //src/plugins/mShare.mjs: getUserRules 內走訪 JSON5 解析物件與合併用 kpRule 物件之 4 處改 eachOwn

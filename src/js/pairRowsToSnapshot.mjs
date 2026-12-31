@@ -1,18 +1,6 @@
 //反向關聯對話框(VeGrupBlngUsers／VePemiBlngGrups)之「列 ↔ 資料快照」身分配對
 //規則見 sgud/rule/rulebook.md「關聯對話框容錯、以身分配對、資料驅動屬性鍵」之 R-REL-PAIR-01
-//本檔無外部相依
-
-
-//toId: 身分值正規化——非空字串，或有限數字(ADR-028: 數字主鍵以其字串形式處置)；其餘(空字串、NaN、物件、null、undefined)視為無身分
-function toId(v) {
-    if (typeof v === 'string' && v !== '') {
-        return v
-    }
-    if (typeof v === 'number' && Number.isFinite(v)) {
-        return String(v)
-    }
-    return null
-}
+import toId from './toId.mjs' //身分值之正規化: 數字主鍵以其字串形式處置(ADR-028)
 
 
 /**
@@ -80,5 +68,4 @@ function pairRowsToSnapshot(rows, snapshot, opt = {}) {
 }
 
 
-export { toId }
 export default pairRowsToSnapshot

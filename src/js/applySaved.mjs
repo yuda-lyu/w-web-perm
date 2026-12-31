@@ -5,7 +5,6 @@
 //rows 為鎖內新鮮讀取之該表全部列, others 為引用連帶有改寫之引用端表(鍵為表名)之全部列. 前端把它們 commit 進 store(同 main.js recvData 之 UpdateTableData), 清單頁與對話框的重建照既有流程即以之為新資料與新基準; 其後抵達之同內容推播, 摘要相同, 不視為他人更新.
 
 let TABLES = ['targets', 'pemis', 'grups', 'users']
-let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 
 
 //isRows: 須為陣列且每列為物件、主鍵 id 為非空字串(正常資料恆是; 否則視為異常回傳而不套用, 退回等推播)
@@ -27,7 +26,7 @@ function getSavedTables(keyTable, res) {
     out.push({ tableName: keyTable, data: res.rows })
     let others = (res.others !== null && typeof res.others === 'object') ? res.others : {}
     Object.keys(others).forEach((t) => {
-        if (t !== keyTable && TABLES.indexOf(t) >= 0 && hasOwn(others, t) && isRows(others[t])) {
+        if (t !== keyTable && TABLES.indexOf(t) >= 0 && Object.hasOwn(others, t) && isRows(others[t])) {
             out.push({ tableName: t, data: others[t] })
         }
     })

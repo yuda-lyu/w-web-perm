@@ -42,6 +42,7 @@
   7. **畫面含埠(E7)**: 本套件無. 依據: 2026-11-04 盤點 570 張標準圖 0 含埠(`rulebook_test.md` R-E2E-SHARD-01 規則 6, pemis 48 張位元組全同); 靜態: `src/` 無任何元件渲染 origin／host／port(`store.hostname` 僅定義未使用; `main.js:41` 之 url 只供用戶端連線). 動態: 本輪以位移實例實跑 `e2e-init`、`e2e-layout` 比對全綠, 並以 `E2E_BASELINE_OUT_DIR` 產圖到隔離目錄, 基準埠與位移實例 12／12＋12／12 張位元組全同(`compareImageDirs`); 其餘 10 個有標準圖之流程(`test/pics` 共 12 個流程夾)未逐一驗位元組級. 日後新增 e2e 流程之畫面或期望值若含主機與埠, 須 `reserveE2ePorts(..., { baseOnly: true })` 或比對端 `overlayRegions` 覆蓋, 並於 `e2eShard.json` 列 `officialOnly`.
   8. **`CLAUDE.md`「服務 port 要點」之明文例外**(restartBackend 得殺佔用本專案後端 port 者)自 2026-11-05 起不再使用(改只殺本實例); 該段措辭是否改寫由使用者／主控裁示, 本輪未改 `CLAUDE.md`.
 - **測試**: `test/unit-e2ePortReserve.test.mjs`(PR-001～PR-012 共 13 案; 與 `unit-e2ePortShift` 之 PS-001～PS-009 共 15 案合計 28 案; 占用情境以真實 http 監聽, 期望位移由「首個空閒位移」動態算出, 不因同一 mocha 行程內 api 後端占著 11006 而 skip); `unit-e2ePortShift` 之子行程設 `E2E_PORT_HOLD` 使位移量對應測試與本機占用無關.
+- **瀏覽器安裝之時限與 dist 過期告警(2026-12-31 wp1901)**: e2e 檔起服務之 `before` 時限引用套件常數 `LAUNCH_HOOK_TIMEOUT_MS`, 安裝預算引用 `INSTALL_BUDGET_MS`(皆經 `test/tools/e2eLib.mjs` 轉出), 不寫死數值; `test/tools/e2e-setup.mjs` 於起服務前以 `warnDistStale` 告警「`dist/` 早於 `src/`」. 以別份建置換入 `dist/` 作對照者用 `test/tools/swapDist.mjs`(套件 `createDistGuard`: 換入前備份、還原後逐檔核對). 測試: `unit-swapDist` SD-001～SD-004.
 - **盤點指令**(可重跑, 期望值為 2026-11-05 實測):
   ```
   # 1) 依埠或依名稱下殺: 期望 test/ 可執行碼 0 處 killPortListeners(PR-008); taskkill 僅對自己 spawn 之 child.pid 與 killOwnSrvProcesses

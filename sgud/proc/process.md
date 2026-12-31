@@ -18,7 +18,7 @@
 
 ## TIME_WAIT 偏高(主控監看 `[ports] HIGH`、同機他測試 `connect EADDRINUSE`; 2026-11-07 pp347, R-E2E-PROXY-01)
 
-- **關聯**: `vue.config.js` 之 `devServer.proxy['/api']`(模組層 `proxyAgent`, keep-alive); 規則 R-E2E-PROXY-01(`sgud/rule/rulebook_test.md` 〈dev server proxy 重用連線〉); 守護 `test/unit-devProxyKeepAlive.test.mjs`; 量測法 `sgud/exp/experience.md`〈dev server proxy 重用連線與 TIME_WAIT 輕量量測〉.
+- **關聯**: `vue.config.js` 之 `devServer.proxy['/api']`(模組層 `proxyAgent`, keep-alive); 規則 R-E2E-PROXY-01(`sgud/rule/rulebook_test_e2e.md` 〈dev server proxy 重用連線〉); 守護 `test/unit-devProxyKeepAlive.test.mjs`; 量測法 `sgud/exp/experience.md`〈dev server proxy 重用連線與 TIME_WAIT 輕量量測〉.
 - **判斷**: 修後本套件單開 `e2e-array-form` 之本實例埠 TIME_WAIT 同一時刻兩側合計峰值約 118(修前 522). 再見偏高者先回原始紀錄看**本機埠與遠端埠兩欄**(伺服端先關者本機埠為服務埠, 用戶端先關者遠端埠為服務埠), 再以**本實例埠**(8090／11006 或自動換埠後之位移埠)歸因, 不以全機數字歸因(同機他套件 e2e 亦產生 TIME_WAIT).
 - **處理**: ①確認 `vue.config.js` 之 proxy 仍帶 `agent: proxyAgent`(`rg -n "agent" vue.config.js`)且 `unit-devProxyKeepAlive` 綠; ②仍偏高時以每 5 秒 `netstat -ano`、以新增四元組計之抽樣量測(作法見經驗節); ③不為降 TIME_WAIT 改測試語意(如減少請求次數)、不殺他人行程.
 

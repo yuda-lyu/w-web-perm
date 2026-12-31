@@ -59,7 +59,7 @@ export default {
         },
         titleStyle: {
             type: Object,
-            default: () => {},
+            default: () => ({}),
         },
         inline: {
             type: Boolean,

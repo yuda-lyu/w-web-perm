@@ -212,4 +212,51 @@ describe('unit-nameDupReport (名稱重複與對應鍵稽核工具)', function()
         assert.strict.equal(r2.status, 2)
     })
 
+    let run = (...args) => spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', timeout: 30000, windowsHide: true })
+
+    it('ND-012 CLI: --mapping-by 之兩種寫法(空格、等號)同義, 給 id 者只報 id 鍵; 給了而非所列值者(含等號後為空、缺值)離開碼 2 並印用法', function() {
+        let fp = path.join(TMP, 'in3.json')
+        fs.writeFileSync(fp, JSON.stringify(fixture()))
+        for (let k of ['id', 'email', 'name']) {
+            let a = run(fp, '--mapping-by', k, '--json')
+            let b = run(fp, `--mapping-by=${k}`, '--json')
+            assert.strict.deepEqual([a.status, b.status], [0, 0], k)
+            assert.strict.deepEqual(Object.keys(JSON.parse(a.stdout).mapKey), [k])
+            assert.strict.equal(b.stdout, a.stdout, `--mapping-by=${k} 須同 --mapping-by ${k}`)
+        }
+        for (let args of [['--mapping-by=phone'], ['--mapping-by='], ['--mapping-by=ID'], ['--mapping-by', 'ID'], ['--mapping-by']]) {
+            let r = run(fp, ...args)
+            assert.strict.equal(r.status, 2, args.join(' '))
+            assert.strict.ok(r.stdout.startsWith('用法'), args.join(' '))
+        }
+    })
+
+    it('ND-013 CLI: 匯出檔毀損、不存在、為資料夾 → 離開碼 1, 錯誤輸出只有檔名與固定原因, 不帶出檔案內容與路徑; 帶 BOM 之檔照常讀取', function() {
+        let fpBad = path.join(TMP, 'bad.json')
+        fs.writeFileSync(fpBad, JSON.stringify(fixture()).replace(/\}$/, ',, leak@example.com'))
+        for (let [fp, reason] of [[fpBad, '不是合法之 JSON'], [path.join(TMP, 'none.json'), '找不到'], [TMP, '無法讀取']]) {
+            let r = run(fp)
+            assert.strict.equal(r.status, 1, reason)
+            assert.strict.equal(r.stdout, '')
+            assert.strict.ok(r.stderr.includes(reason) && r.stderr.includes(path.basename(fp)), r.stderr.slice(0, 300))
+            assert.strict.equal(r.stderr.trim().split('\n').length, 1, '只有一行')
+            assert.strict.ok(!r.stderr.includes('@') && !r.stderr.includes(path.dirname(fp)), r.stderr.slice(0, 300))
+        }
+        let fpBom = path.join(TMP, 'bom.json')
+        fs.writeFileSync(fpBom, '\uFEFF' + JSON.stringify(fixture()))
+        assert.strict.equal(run(fpBom).status, 0)
+    })
+
+    it('ND-014 CLI: 匯出檔不是「含各表之物件」([]、非空陣列、null、數字、字串) → 錯誤輸出「沒有資料」且離開碼 1; 各表皆為空陣列者照常報告 0 筆', function() {
+        let fp = path.join(TMP, 'empty.json')
+        for (let c of ['[]', '[{"id":"u1"}]', 'null', '5', '"x"']) {
+            fs.writeFileSync(fp, c)
+            let r = run(fp)
+            assert.strict.deepEqual([r.status, r.stdout], [1, ''], c)
+            assert.strict.ok(r.stderr.includes('沒有資料'), c)
+        }
+        fs.writeFileSync(fp, JSON.stringify({ users: [], grups: [], pemis: [], targets: [] }))
+        assert.strict.equal(run(fp).status, 0)
+    })
+
 })

@@ -41,6 +41,7 @@ import {
     startServersOnce, cleanup, rowIndexByCell, waitUntilExist, gotoGrups, gotoPemis, typeIntoCell, clickSave, saveAndWaitModal, assertModalMsg, dismissResultModal, pageSaveShown,
     openBelongDialog, toggleDialogEnable, clickDialogSave, waitDialogClosed, expectResultBox, waitDialogGrid,
 } from './tools/e2e-setup.mjs'
+import { LAUNCH_HOOK_TIMEOUT_MS } from './tools/e2eLib.mjs'
 import { editTableRows, selectAllRows } from './tools/api-setup.mjs'
 import {
     ON, snapTables, rowOf, syncRows, createIsolation, makeRunner, waitStoreCount, waitStoreField, cellText, enterPage, gotoTargets, tOf, T, mkU, expectResultBoxAbove,
@@ -1030,7 +1031,7 @@ for (const lang of LANGS) {
     describe(`e2e-concurrent-edit (${lang})`, function() {
         this.timeout(300000)
         before(async function() {
-            this.timeout(400000)
+            this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
             await startServersOnce()
             await iso.capture()
         })

@@ -18,6 +18,8 @@ import { dirname, join } from 'path'
 import {
     getE2eMode,
     launchBrowser as pkgLaunchBrowser,
+    INSTALL_BUDGET_MS,
+    warnDistStale,
     captureStable as pkgCaptureStable,
     captureStableWithBox as pkgCaptureStableWithBox,
     waitColResizeOverlay,
@@ -210,6 +212,7 @@ const services = createServiceManager({
     onCleanup: () => cleanupTempSettings(),
 })
 
+let distChecked = false
 export async function startServersOnce(opts = {}) {
     //一次性狀態依「服務」分拆：合併跑批（mocha 單進程載多檔, 如 npm test）時 api 檔先以
     //backendOnly 呼叫本函式——若用單一 started 旗標, 會被設為 true 而只起後端就返回,
@@ -218,7 +221,15 @@ export async function startServersOnce(opts = {}) {
     //（2026-07-10 以 api-getPerm + e2e-grups 兩檔合跑最小重現確證; 單檔跑不受影響）。
     //API 契約測試（D 類）只需 backend，省去 frontend webpack 首編（~2 分）；e2e 不傳此旗標→照起前端
     const { backendOnly = false } = opts
+    if (!distChecked && !backendOnly) {
+        //以 apiBaseUrl 開頁之案例(e2e-init 等)讀已建置之 dist/, dist/ 舊於 src/ 時印告警(不擋); 要驗現行 src/ 之正式建置者見 test/tools/swapDist.mjs
+        distChecked = true
+        warnDistStale({ projRoot, srcDirs: ['src'], distDir: 'dist' })
+    }
     await services.startServersOnce({ only: backendOnly ? ['backend'] : null })
+    if (!backendOnly) {
+        await warmBrowserOnce() //需要前端者皆為瀏覽器測試
+    }
 }
 
 //殺本 repo 之殘留後端(Windows): 命令列含本 repo srv.mjs 絕對路徑之 node 行程, 連同子行程樹。
@@ -304,7 +315,16 @@ export function cleanup() {
 //非字形 subpixel 重畫、非 DOM/scrollLeft（scrollWidth==clientWidth 實測排除）。本專案原為三姊妹專案中唯一
 //裸 launch 者。根因調查全文見 spec/設計要點與取捨.md。
 export async function launchBrowser() {
-    return await pkgLaunchBrowser()
+    return await pkgLaunchBrowser({ installTimeout: INSTALL_BUDGET_MS })
+}
+
+//受管瀏覽器缺檔時首次啟動會先安裝(上限 INSTALL_BUDGET_MS), 故於各檔之 before(時限 LAUNCH_HOOK_TIMEOUT_MS)先啟動一次, 不使安裝發生在案例之時限內; 同一行程只做一次
+let browserWarmed = false
+export async function warmBrowserOnce() {
+    if (browserWarmed) return
+    const b = await launchBrowser()
+    await b.close().catch(() => {})
+    browserWarmed = true
 }
 
 //開乾淨頁（全新 context 以 ?token=sys 進入），回傳已可互動的 page。

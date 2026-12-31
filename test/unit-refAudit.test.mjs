@@ -29,9 +29,10 @@ import ds from '../src/schema/index.mjs'
 import auditRefs from '../src/js/refAudit.mjs'
 import findRefRows from '../src/js/findRefRows.mjs'
 import { getUserRules } from '../src/plugins/mShare.mjs'
-import { buildReport, formatReport, cleanOutOf, isSameFile } from '../server/tools/authRefsAudit.mjs'
+import { buildReport, formatReport, cleanOutOf } from '../server/tools/authRefsAudit.mjs'
 import { runClean } from '../server/tools/authRefsClean.mjs'
 import { mkTable } from './tools/unitOrm.mjs'
+import { sourceLines } from './tools/srcScan.mjs'
 
 
 const projRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -956,53 +957,74 @@ describe('unit-refAudit (懸空引用稽核與一次性清理)', function() {
                     assert.deepStrictEqual(JSON.parse(fs.readFileSync(out, 'utf8')), cleanOutOf(auditRefs(dirtyFx()).changes))
                     assert.strictEqual(sha1(fp), h0)
                 }
-                //已存在之不同檔(非同一 inode)可被覆寫為輸出檔(輸出檔之既有行為: 覆寫輸出檔本身)
-                let r2 = runAudit([fp, '--clean-out', out1])
-                assert.strictEqual(r2.status, 0, r2.stderr)
-                assert.strictEqual(sha1(fp), h0)
             })
 
-            //RA-037 偶發失敗之根因(perm-run01 範圍三): fs.statSync 預設以 Number 回 ino, NTFS 檔案識別碼為 64 位元(序號左移 48 位元＋記錄號), 序號 ≥ 32 時超過 2**53,
-            //相鄰 MFT 記錄(同序號、記錄號差 1)之 ino 轉成 Number 後相同 → 不同檔被判為同一檔而拒絕寫出(離開碼 2). 修正: 以 { bigint: true } 精確比對.
-            it('RA-037b 單元: 不同檔之 inode 超過 2**53 且相鄰(…387／…388)時不得被判為同一檔; 同一 inode(硬連結別名)仍判為同一檔', function() {
-                let { dir, fp } = setup('same7')
-                let other = path.join(dir, 'other.json')
-                fs.writeFileSync(other, 'x')
-                let INO = { [fp]: 12384898979555387n, [other]: 12384898979555388n } //取自 2026-10-24 實測之相鄰檔對(同序號、記錄號差 1)
-                let statStub = (p, o) => {
-                    let big = INO[p]
-                    return (o && o.bigint) ? { ino: big, dev: 1n } : { ino: Number(big), dev: 1 } //同 fs.statSync: 預設 Number, bigint 選項回精確值
+            it('RA-038 --clean-out 之目標已存在(檔案或資料夾) → 離開碼 2 並提示先移走或換檔名, 不輸出報告, 目標與輸入檔皆逐字不動; 移走後可寫出', function() {
+                let { dir, fp, h0 } = setup('exist')
+                let out = path.join(dir, 'out.json')
+                fs.writeFileSync(out, 'KEEP')
+                for (let target of [out, path.join(dir, 'sub')]) {
+                    for (let args of [[fp, '--clean-out', target], [fp, '--json', '--clean-out', target], [fp, `--clean-out=${target}`]]) {
+                        let r = runAudit(args)
+                        assert.strictEqual(r.status, 2, r.stdout + r.stderr)
+                        assert.strictEqual(r.stdout, '')
+                        assert.ok(r.stderr.includes('已存在') && r.stderr.includes('先移走') && r.stderr.includes('換'), r.stderr)
+                        assert.ok(!r.stderr.includes('同一檔'), r.stderr)
+                    }
                 }
-                assert.strictEqual(Number(INO[fp]), Number(INO[other]), '前提: 兩個 inode 轉 Number 後相同(精度遺失)')
-                assert.strictEqual(isSameFile(fp, other, statStub), false, '不同檔(精確 inode 不同)不得判為同一檔')
-                assert.strictEqual(isSameFile(other, fp, statStub), false, '反向亦然')
-                INO[other] = INO[fp]
-                assert.strictEqual(isSameFile(fp, other, statStub), true, '精確 inode 相同(硬連結別名)須判為同一檔')
-                //inode 相同但 dev(磁碟區)不同: 不同磁碟區的 inode 編號各自獨立, 不是同一檔
-                let DEV = { [fp]: 1n, [other]: 2n }
-                let statDev = (p) => ({ ino: INO[fp], dev: DEV[p] })
-                assert.strictEqual(isSameFile(fp, other, statDev), false, '不同 dev 即使 inode 相同也不是同一檔')
-                DEV[other] = 1n
-                assert.strictEqual(isSameFile(fp, other, statDev), true, '同 dev 同 inode 才是同一檔')
-                //inode 為 0(部分檔案系統不提供)不當作同一檔
-                let statZero = () => ({ ino: 0n, dev: 1n })
-                assert.strictEqual(isSameFile(fp, other, statZero), false, 'inode 為 0 視為不可判定, 不當同一檔')
+                assert.strictEqual(fs.readFileSync(out, 'utf8'), 'KEEP')
+                assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'sub')), [])
+                assert.strictEqual(sha1(fp), h0)
+                fs.unlinkSync(out)
+                assert.strictEqual(runAudit([fp, `--clean-out=${out}`]).status, 0)
+                assert.deepStrictEqual(JSON.parse(fs.readFileSync(out, 'utf8')), cleanOutOf(auditRefs(dirtyFx()).changes))
+                assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['in.json', 'out.json', 'sub'], '不留暫存檔')
             })
 
-            //外審 sol#6／#7(perm-run01): ①路徑字串僅 Windows 不分大小寫(其他平台 in.json 與 IN.json 可為不同檔); ②檔案系統不提供可用 inode(ino=0n)時, 符號連結別名仍須經 realpath 辨識, 不得當成不同檔而覆寫輸入
-            it('RA-037d 路徑字串比對: win32 不分大小寫、其他平台大小寫敏感(僅大小寫不同之未存在路徑)', function() {
-                let { dir } = setup('same9')
-                let a = path.join(dir, 'in.json')
-                let b = path.join(dir, 'IN.json.nonexist')
-                assert.strictEqual(isSameFile(a, path.join(dir, 'IN.JSON.NONEXIST'), undefined, 'linux'), false, 'linux: 大小寫不同＝不同路徑(且不存在, 無 inode 可比)')
-                assert.strictEqual(isSameFile(path.join(dir, 'x.json'), path.join(dir, 'X.json'), undefined, 'win32'), true, 'win32: 僅大小寫不同＝同一路徑')
-                assert.strictEqual(isSameFile(path.join(dir, 'x.json'), path.join(dir, 'X.json'), undefined, 'linux'), false, 'linux: 僅大小寫不同＝不同路徑')
-                assert.strictEqual(isSameFile(a, a, undefined, 'linux'), true, '同一路徑恆為同一檔')
-                assert.strictEqual(isSameFile(a, b, undefined, 'linux'), false)
+            it('RA-039 匯出檔毀損、不存在、內容不是物件 → 離開碼 1, 錯誤輸出只有檔名與固定原因, 不帶出檔案內容; 不寫 --clean-out; 帶 BOM 之檔照常讀取', function() {
+                let { dir, fp } = setup('broken')
+                let out = path.join(dir, 'out.json')
+                let cases = [
+                    [JSON.stringify(dirtyFx()).replace(/\}$/, ',, leak@example.com'), '不是合法之 JSON'],
+                    [null, '找不到'],
+                    ['[]', '沒有資料'],
+                    ['null', '沒有資料'],
+                ]
+                for (let [c, reason] of cases) {
+                    let f = path.join(dir, 'x.json')
+                    fs.rmSync(f, { force: true })
+                    if (c !== null) {
+                        fs.writeFileSync(f, c)
+                    }
+                    let r = runAudit([f, '--clean-out', out])
+                    assert.strictEqual(r.status, 1, reason)
+                    assert.strictEqual(r.stdout, '')
+                    assert.ok(r.stderr.includes(reason) && r.stderr.includes('x.json'), r.stderr.slice(0, 300))
+                    assert.strictEqual(r.stderr.trim().split('\n').length, 1, '只有一行')
+                    assert.ok(!r.stderr.includes('@') && !r.stderr.includes(dir), r.stderr.slice(0, 300))
+                    assert.strictEqual(fs.existsSync(out), false)
+                }
+                fs.writeFileSync(fp, '\uFEFF' + JSON.stringify(dirtyFx()))
+                assert.strictEqual(runAudit([fp, '--clean-out', out]).status, 0)
             })
 
-            it('RA-037e 目錄別名(junction／符號連結)× inode 不可用(ino=0n): 經 realpath 仍辨識為同一檔; 環境無權建立連結則略過', function() {
-                //Windows 建立檔案符號連結需特權(此環境 EPERM), 目錄 junction 則否——以「父目錄別名」覆蓋 realpath 判定(檔案符號連結同走 realpath)
+            //「是否同一檔」之判定為 wsemi 之 fsIsSameFile(以精確之 dev 與 inode 比對, 其單元測試在該套件); 本檔只釘住本工具給它之兩個旗標與端到端行為
+            it('RA-037b 判定交 fsIsSameFile, 帶 whenUnknown(無法判定時視為同一檔而拒絕)與 missingByPath(兩者皆不存在時依位置比對): 輸入不存在而輸出為同一位置(Windows 含僅大小寫不同)→ 離開碼 2', function() {
+                let code = sourceLines(TOOL_AUDIT, 'code').map((l) => l.text).join('\n')
+                assert.strictEqual(code.split('fsIsSameFile(fp, cleanOut, { whenUnknown: true, missingByPath: true })').length, 2)
+                let dir = path.join(TMP, 'same7')
+                fs.mkdirSync(dir, { recursive: true })
+                let a = path.join(dir, 'x.json')
+                for (let b of [path.join(dir, '.', 'sub', '..', 'x.json'), ...(process.platform === 'win32' ? [path.join(dir, 'X.JSON')] : [])]) {
+                    let r = runAudit([a, '--clean-out', b])
+                    assert.strictEqual(r.status, 2, r.stdout + r.stderr)
+                    assert.ok(r.stderr.includes('不得與輸入匯出檔為同一檔'), r.stderr)
+                }
+                assert.deepStrictEqual(fs.readdirSync(dir), [])
+            })
+
+            it('RA-037e 目錄別名(junction／符號連結): 經別名路徑之同一檔仍須拒絕; 環境無權建立連結則略過', function() {
+                //Windows 建立檔案符號連結需特權(此環境 EPERM), 目錄 junction 則否——以「父目錄別名」覆蓋連結之解開
                 let { dir, fp } = setup('same10')
                 let aliasDir = path.join(TMP, 'same10-alias')
                 try {
@@ -1014,20 +1036,13 @@ describe('unit-refAudit (懸空引用稽核與一次性清理)', function() {
                 }
                 let alias = path.join(aliasDir, path.basename(fp))
                 assert.ok(fs.existsSync(alias), '前提: 別名路徑可讀到同一檔')
-                let statZero = () => ({ ino: 0n, dev: 1n }) //檔案系統不提供 inode
-                assert.strictEqual(isSameFile(fp, alias, statZero), true, 'ino=0n 時經目錄別名之同一檔仍須判為同一檔')
-                assert.strictEqual(isSameFile(alias, fp, statZero), true, '反向亦然')
-                let other = path.join(dir, 'other2.json')
-                fs.writeFileSync(other, 'x')
-                assert.strictEqual(isSameFile(fp, other, statZero), false, '不同檔(ino 不可用且 realpath 不同)不當同一檔')
-                //端到端: CLI 以別名路徑為輸出時須拒絕, 輸入檔逐字不動(不依賴 inode)
+                //端到端: CLI 以別名路徑為輸出或輸入時皆須以「同一檔」拒絕, 輸入檔逐字不動
                 let h0 = sha1(fp)
-                let r = runAudit([fp, '--clean-out', alias])
-                assert.strictEqual(r.status, 2, `經目錄別名之同一檔須被拒(${r.stdout}${r.stderr})`)
-                assert.strictEqual(sha1(fp), h0, '輸入檔逐字不動')
+                expectRefused(runAudit([fp, '--clean-out', alias]), fp, h0, '目錄別名')
+                expectRefused(runAudit([alias, '--clean-out', fp]), fp, h0, '目錄別名(反向)')
             })
 
-            it('RA-037c 真實檔案系統: 取得 Number(ino) 相同而 BigInt(ino) 不同之兩檔作為輸入與輸出 → 須正常寫出, 輸入檔不變(修前離開碼 2 誤拒); 此環境找不到這類檔對則略過', function() {
+            it('RA-037c 真實檔案系統: Number(ino) 相同而 BigInt(ino) 不同之兩檔作為輸入與輸出 → 不得判為同一檔(拒絕之原因為「已存在」), 兩檔皆不變; 此環境找不到這類檔對則略過', function() {
                 this.timeout(60000)
                 let dir = path.join(TMP, 'same8')
                 fs.mkdirSync(dir, { recursive: true })
@@ -1052,9 +1067,9 @@ describe('unit-refAudit (懸空引用稽核與一次性清理)', function() {
                 }
                 let h0 = sha1(pair[0])
                 let r = runAudit([pair[0], '--clean-out', pair[1]])
-                assert.strictEqual(r.status, 0, r.stderr)
-                assert.deepStrictEqual(JSON.parse(fs.readFileSync(pair[1], 'utf8')), cleanOutOf(auditRefs(dirtyFx()).changes), '輸出檔已寫入')
-                assert.strictEqual(sha1(pair[0]), h0, '輸入檔不變')
+                assert.strictEqual(r.status, 2, r.stdout + r.stderr)
+                assert.ok(r.stderr.includes('已存在') && !r.stderr.includes('同一檔'), r.stderr)
+                assert.deepStrictEqual([sha1(pair[0]), sha1(pair[1])], [h0, h0], '兩檔皆不變')
             })
 
         })
@@ -1093,6 +1108,24 @@ describe('unit-refAudit (懸空引用稽核與一次性清理)', function() {
             assert.strictEqual(fs.existsSync(bk('t40')), false)
             assert.ok(logs.join('\n').includes('預設只列不改'))
             assert.ok(!logs.join('\n').includes('secret-'), '輸出不含 email')
+        })
+
+        it('RA-040b 讀表以無法轉成文字之值拒絕(無原型物件、message 讀取即拋錯) → 不 reject, 回 ok:false 與字串之 err', async function() {
+            let odd = Object.defineProperty({}, 'message', { get: () => {
+                throw new Error('getter')
+            } })
+            for (let e of [Object.create(null), odd, null, undefined, new Error('E1')]) {
+                let wo = mkWo(dirtyFx())
+                wo.users.select = async () => {
+                    throw e
+                }
+                let res = await runClean({ woItems: wo, log: mkLog().log, backupPath: mkDir('t40b'), backupDb: async () => {} })
+                assert.strictEqual(res.ok, false)
+                assert.strictEqual(typeof res.err, 'string')
+                if (e instanceof Error) {
+                    assert.strictEqual(res.err, 'E1')
+                }
+            }
         })
 
         it('RA-041 apply: 先備份(資料庫與引用端表全部列)再寫入; 只改該欄位; 其餘列逐位元不變; 寫後 0 懸空', async function() {

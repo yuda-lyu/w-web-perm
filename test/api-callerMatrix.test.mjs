@@ -1,5 +1,5 @@
 //呼叫者 × 入口 存取矩陣(perm-run01 本輪; 使用者 2026-10-24 定案之 token 權責; 真後端)。
-//規格: C:\opensrcOper\dspec\w-web存取管控表.md 第二節(w-web-perm; AU＝使用者用途、AS＝系統服務用途)、dspec/使用者身分驗證原則.md 二之一; 規則帳本 R-APP-TOKEN-01(sgud/rule/rulebook_security.md)。
+//規格: <主控專案>/dspec/w-web存取管控表.md 第二節(w-web-perm; AU＝使用者用途、AS＝系統服務用途)、dspec/使用者身分驗證原則.md 二之一; 規則帳本 R-APP-TOKEN-01(sgud/rule/rulebook_security_token.md)。
 //
 //定義: 系統管理者之判準為 perm 自身 users 表(isAdmin='y' 且 isActive='y'); 使用者用途之應用系統 token(AU)以所綁使用者之 perm 列判定(同其使用者 token); 系統服務用途(AS)須同時: 不在 perm users 表、
 //      部署方 getUserByToken 轉傳 isApp='y'、isAdmin='y'、且反查 id 以 'app:' 開頭('app:<金鑰主鍵>'; sso 拒收以 app: 開頭之使用者主鍵), 可用系統管理者之後端服務, 稽核欄記其 id; 不可用 /api/getPerm(無「本人」權限樹)。
@@ -10,7 +10,7 @@
 //          APP 虛擬應用系統(TOKEN_APP; isApp y、isAdmin y 但 id 非 app: 開頭)、AUX 使用者用途綁不在表之 sso 系統管理者(isApp y、isAdmin y、id 非 app: 開頭)。
 //入口軸(24): 靜態檔 1、hapi 路由 4(getUserByToken／getPerm／getPermUserInfor／syncAndReplaceTabs)、通訊路由 5(ulctr／slc／dwgfn／dwgf／dw)、資料通道函數 14
 //          (表 select ×4、getWebInfor、updateTargets／Pemis／Grups／Users、getStaEvent／getStaEventTable、系統函數 ×3); 資料通道每格另分「標頭 token(連線閘)」「本體 __sysToken__(執行身分)」兩個身分來源。
-//跑法(需測試鎖): node C:/opensrcOper/tools/quiet-run.mjs --name tmatrix --lock --timeout 3000 -- npx mocha --no-parallel test/api-callerMatrix.test.mjs --timeout 300000
+//跑法(需測試鎖): node <主控專案>/tools/quiet-run.mjs --name tmatrix --lock --timeout 3000 -- npx mocha --no-parallel test/api-callerMatrix.test.mjs --timeout 300000
 import assert from 'assert'
 import obj2u8arr from 'wsemi/src/obj2u8arr.mjs'
 import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'

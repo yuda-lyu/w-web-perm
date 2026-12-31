@@ -279,6 +279,13 @@ describe('unit-procCore-idless (後台整表寫入缺 id 之列視為新增, run
             await expectRejectZero(env, [idless('users', 1), idless('users', 2, { from: null })], 'saveFromNotAllowed', 'from=null')
         })
 
+        it('IL-C05 users: 新列之 id 為布林、物件、陣列(不是未給)→ saveRowFieldInvalid(idInvalid), 零寫入, 不得當成未給而自動補主鍵', async function() {
+            for (let id of [true, false, { a: 1 }, ['x']]) {
+                let env = createEnv({ empty: true })
+                await expectRejectZero(env, [idless('users', 1), idless('users', 2, { id })], 'saveRowFieldInvalid', JSON.stringify(id))
+            }
+        })
+
     })
 
 

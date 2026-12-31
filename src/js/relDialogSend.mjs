@@ -7,11 +7,10 @@
 //本檔不解析授權字串(解析與 putRefEntry 留在 .vue 之 doSave, 站點由 unit-cvKpToObj SITE-AD-001 盤點), 只處理狀態比對與整表組裝.
 
 import getEffMode from './getEffMode.mjs'
-import { toId } from './pairRowsToSnapshot.mjs'
+import toId from './toId.mjs'
 
 
 let isObj = (v) => v !== null && typeof v === 'object'
-let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 
 
 /**
@@ -78,7 +77,7 @@ function getChangedIdx(rows, states) {
     for (let kr = 0; kr < rows.length; kr++) { //索引迴圈: 稀疏陣列之空洞視為無法證明未變更
         let r = rows[kr]
         let id = isObj(r) ? toId(r.id) : null
-        let st0 = (id !== null && isObj(states) && hasOwn(states, id)) ? states[id] : undefined
+        let st0 = (id !== null && isObj(states) && Object.hasOwn(states, id)) ? states[id] : undefined
         if (st0 === undefined || !isObj(r) || st0 !== getRowState(r.enable, r.mode)) {
             kp[kr] = true
         }
@@ -114,7 +113,7 @@ function buildRowsSend(snapshot, pairs, newVals, refKey) {
     if (Array.isArray(pairs) && isObj(newVals)) {
         for (let kr = 0; kr < pairs.length; kr++) {
             let u = pairs[kr]
-            if (isObj(u) && hasOwn(newVals, kr) && typeof newVals[kr] === 'string' && !kpNew.has(u)) {
+            if (isObj(u) && Object.hasOwn(newVals, kr) && typeof newVals[kr] === 'string' && !kpNew.has(u)) {
                 kpNew.set(u, newVals[kr])
             }
         }

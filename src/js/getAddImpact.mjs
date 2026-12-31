@@ -1,5 +1,6 @@
 import { fmtWarn } from './getAuthWarn.mjs'
 import getEffMode from './getEffMode.mjs'
+import toId from './toId.mjs'
 import { REF_OF, keyOf, entName, decodeKp, listEntries } from './refCascade.mjs'
 
 
@@ -24,17 +25,10 @@ let TEXT_KEY = {
 
 let isStr = (v) => typeof v === 'string'
 let isObj = (v) => v !== null && typeof v === 'object'
-let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 
 
-//toId: 列之 id 取字串形式(字串原樣; 有限數字取其字串, 同伺服端寫入前之主鍵正規化), 否則 null(視為無 id: 新列)
-let toId = (r) => {
-    let id = isObj(r) ? r.id : undefined
-    if (isStr(id)) {
-        return id
-    }
-    return (typeof id === 'number' && Number.isFinite(id)) ? String(id) : null
-}
+//idOf: 列之 id 之字串形式, null 為無 id(視為新列)
+let idOf = (r) => toId(isObj(r) ? r.id : undefined)
 
 
 //showName: 名稱之顯示形式, 空字串顯示為 "" (否則文案中看不到, 同 getCascadePreview)
@@ -71,7 +65,7 @@ function getAddImpact(p) {
     let res = { nHolders: 0, nAnd: 0, names: [], nNames: 0 }
     let p0 = isObj(p) ? p : {}
     let keyTable = p0.keyTable
-    if (!isStr(keyTable) || !hasOwn(REF_OF, keyTable)) {
+    if (!isStr(keyTable) || !Object.hasOwn(REF_OF, keyTable)) {
         return res
     }
     let ref = REF_OF[keyTable]
@@ -83,7 +77,7 @@ function getAddImpact(p) {
     let oldIds = new Set()
     let keysOld = new Set()
     rowsOld.forEach((r) => {
-        let id = toId(r)
+        let id = idOf(r)
         if (id !== null) {
             oldIds.add(id)
         }
@@ -99,7 +93,7 @@ function getAddImpact(p) {
         if (!isObj(r)) {
             return
         }
-        let id = toId(r)
+        let id = idOf(r)
         if (id !== null && oldIds.has(id)) {
             return //既有列(含改名), 非新增
         }
@@ -133,7 +127,7 @@ function getAddImpact(p) {
             isHit = true
             kpHit.add(e.key)
             if (ref.kind === 'ref') {
-                let mode = (e.isObj && hasOwn(e.el, 'mode')) ? e.el.mode : undefined
+                let mode = (e.isObj && Object.hasOwn(e.el, 'mode')) ? e.el.mode : undefined
                 if (getEffMode(mode) === 'AND') {
                     isAnd = true
                 }
@@ -174,7 +168,7 @@ function getAddImpact(p) {
  * @returns {String} 回傳確認框文字, 無影響為空字串
  */
 function getAddConfirmText(impact, $t, kind) {
-    if (!isStr(kind) || !hasOwn(TEXT_KEY, kind)) {
+    if (!isStr(kind) || !Object.hasOwn(TEXT_KEY, kind)) {
         return ''
     }
     let n = (isObj(impact) && impact.nHolders > 0) ? impact.nHolders : 0

@@ -47,10 +47,11 @@
 //  RI-18 buildRefDecl 含移除(perm-run03): picks {有記錄, 缺漏退回目前被引用表, 懸空, 衝突} × 變更 {僅移除, 新增＋移除, 停用, 整列刪除〔不入〕}
 //  RI-19 checkRefIdentity 新簽名 { decl, subject }(perm-run03): 引用端 {users, grups, pemis} × 變更 C 6 {無, 新增, 移除, 新增＋移除, 新增列, 停用} × 宣告 D 6 {null, 空陣列, 完整, 僅新增者, 僅移除者, 亂 id} 手寫 36 格 ＋ subject S {null, 涵蓋新增名稱, 涵蓋移除名稱, 不涵蓋} 手寫格(users／grups) ＋ 移除與被引用實體狀態（刪除／同名重建／懸空／另增同名／targets 同 id 重建）＋ refRows 不讀（必帶判定）
 //未測(刻意): 伺服端取鎖與寫入(見 unit-procCore-identity)、前端元件如何呼叫(見元件與 e2e)、JSON5 解析器本身.
-//跑法: node C:/opensrcOper/tools/quiet-run.mjs --name ri -- node node_modules/mocha/bin/mocha.js --no-parallel test/unit-refIdentity.test.mjs --timeout 180000 --exit
+//跑法: node <主控專案>/tools/quiet-run.mjs --name ri -- node node_modules/mocha/bin/mocha.js --no-parallel test/unit-refIdentity.test.mjs --timeout 180000 --exit
 import assert from 'assert'
 import { REF_OF } from '../src/js/refCascade.mjs'
 import { checkSubject } from '../src/js/draftSync.mjs'
+import { getUserRules } from '../src/plugins/mShare.mjs'
 import {
     getRefTarget, activeNames, newActiveNames, removedActiveNames, collectNewNames, collectChangedNames, idsOfName, snapRefIds, recordPicks, buildRefDecl,
     parseSubject, parseRefDecl, countRefMismatch, checkRefIdentity, checkSubjectIdentity,
@@ -162,12 +163,41 @@ describe('unit-refIdentity (正反向關聯之被引用實體身分: 純函數)'
             ['crules 陣列形式索引名元素(非物件/無 name 者名稱為其索引)', J(['y', { isActive: 'y' }, 'n', 5]), 'rule', ['0', '1']],
             ['crules 陣列形式 name 為數字(rule 種類以屬性鍵轉型 → 字串)', J([{ name: 5, isActive: 'y' }]), 'rule', ['5']],
             ['crules 數字鍵名(屬性鍵本即字串)', J({ 1: 'y', 2: 'n' }), 'rule', ['1']],
+            //同名並存(只有陣列形式做得到)時與伺服端之合併結果一致: crules 任一筆不是 'y' 即不啟用; cgrups／cpemis 之停用項不參與合併, 任一筆為 'y' 即啟用(RI-2b 以伺服端實算對照)
+            ['crules 同名 y 在前 n 在後', J([{ name: 'A', isActive: 'y' }, { name: 'A', isActive: 'n' }, { name: 'B', isActive: 'y' }]), 'rule', ['B']],
+            ['crules 同名 n 在前 y 在後', J([{ name: 'A', isActive: 'n' }, { name: 'A', isActive: 'y' }, { name: 'B', isActive: 'y' }]), 'rule', ['B']],
+            ['crules 同名三筆 y、n、y', J([{ name: 'A', isActive: 'y' }, { name: 'A', isActive: 'n' }, { name: 'A', isActive: 'y' }]), 'rule', []],
+            ['crules 同名皆 y', J([{ name: 'A', isActive: 'y' }, { name: 'A', isActive: 'y' }]), 'rule', ['A']],
+            ['crules 同名, 一筆缺 isActive', J([{ name: 'A', isActive: 'y' }, { name: 'A' }]), 'rule', []],
+            ['crules 數字名與字串名為同名', J([{ name: 5, isActive: 'y' }, { name: '5', isActive: 'n' }]), 'rule', []],
+            ['ref 同名 y 在前 n 在後', J([{ name: 'A', ...OR }, { name: 'A', ...OFF }]), 'ref', ['A']],
+            ['ref 同名 n 在前 y 在後', J([{ name: 'A', ...OFF }, { name: 'A', ...OR }]), 'ref', ['A']],
         ]
         for (let [title, str, kind, want] of CASES) {
             it(`RI-2 [${kind}] ${title} → ${J(want)}`, function() {
                 A.deepEqual(sorted(activeNames(str, kind)), want) //[R-ACT]
             })
         }
+        it('RI-2b 同名並存時之啟用判定與伺服端合併結果(getUserRules)逐格相同: 三種欄位 × isActive 兩兩組合(y、n、缺、Y)', function() {
+            let on = (n) => J({ [n]: { mode: 'OR', isActive: 'y' } })
+            let vals = [{ isActive: 'y' }, { isActive: 'n' }, {}, { isActive: 'Y' }]
+            let n = 0
+            for (let a of vals) {
+                for (let b of vals) {
+                    let dup = (name) => J([{ name, mode: 'OR', ...a }, { name, mode: 'OR', ...b }])
+                    let run = (u, g, p) => getUserRules({ cgrups: u }, [{ name: 'G', cpemis: g }], [{ name: 'P', crules: p }], [{ id: 'T' }]).rules.some((r) => r.name === 'T' && r.isActive === 'y')
+                    for (let [str, kind, server] of [
+                        [dup('G'), 'ref', run(dup('G'), on('P'), J({ T: 'y' }))],
+                        [dup('P'), 'ref', run(on('G'), dup('P'), J({ T: 'y' }))],
+                        [dup('T'), 'rule', run(on('G'), on('P'), dup('T'))],
+                    ]) {
+                        A.equal(activeNames(str, kind).size > 0, server, `${str}`)
+                        n++
+                    }
+                }
+            }
+            A.equal(n, 48)
+        })
         it('RI-2 非字串輸入(null／undefined／數字／物件／陣列) → 空集合', function() {
             for (let v of [null, undefined, 5, {}, [], true]) {
                 A.deepEqual(sorted(activeNames(v, 'ref')), [], `輸入 ${String(v)}`) //[R-ACT]

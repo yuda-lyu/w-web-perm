@@ -36,7 +36,7 @@ import {
     expectResultBox, rowIndexByCell, pageSaveShown, openBelongDialog, toggleDialogEnable, clickDialogSave, clickDialogClose, waitDialogClosed, waitDialogGrid, DLG_MDI, dlgBtn, dialogEnableCheckboxSel,
 } from './tools/e2e-setup.mjs'
 import { editTableRows, selectAllRows } from './tools/api-setup.mjs'
-import { createBaselineGate, itemsUnionBox } from './tools/e2eLib.mjs'
+import { createBaselineGate, itemsUnionBox, LAUNCH_HOOK_TIMEOUT_MS } from './tools/e2eLib.mjs'
 import {
     TREE, ON, mkU, mkG, pickRow, PICK_U, PICK_G, fmtT, tOf, syncRows, idOfSrc, clearSyncWarn, snapTables, rowOf, hasRow, createIsolation, makeRunner,
     waitStoreCount, waitStoreField, bannerTexts, lockTitles, lockCount, cellText, checkboxState, dblclickEditorCount, assertEditableControl, cellWarnTitle, topModalBox, showFromColumn, expectResultBoxAbove,
@@ -1357,7 +1357,7 @@ else {
         describe(`e2e-external-rows (${lang})`, function() {
             this.timeout(300000)
             before(async function() {
-                this.timeout(400000)
+                this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
                 await startServersOnce()
                 await iso.capture() //擷取三表現況為還原依據(須為 pristine base seed 且無外部列)
             })

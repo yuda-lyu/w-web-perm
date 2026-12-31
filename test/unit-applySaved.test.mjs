@@ -85,6 +85,16 @@ describe('unit-applySaved (存檔成功後以回傳之寫入後之列更新 stor
         assert.strict.deepEqual(ts[0].data, [{ id: 'g' }], '同名 others 不得覆蓋本表')
     })
 
+    it('AS-7 others 可帶本表以外之任一表: 四表兩兩組合皆取(本表在前)', function() {
+        let tables = ['targets', 'pemis', 'grups', 'users']
+        for (let a of tables) {
+            for (let b of tables.filter((t) => t !== a)) {
+                let ts = getSavedTables(a, { msg: 'x', rows: [{ id: 'a' }], others: { [b]: [{ id: 'b' }] } })
+                assert.strict.deepEqual(ts, [{ tableName: a, data: [{ id: 'a' }] }, { tableName: b, data: [{ id: 'b' }] }])
+            }
+        }
+    })
+
     it('AS-6 others 為 null／陣列／字串 → 視為無 others', function() {
         for (let o of [null, [], 'x', 5, undefined]) {
             let ts = getSavedTables('users', { msg: 'x', rows: [{ id: 'u' }], others: o })

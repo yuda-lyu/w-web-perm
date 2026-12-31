@@ -30,7 +30,7 @@ import assert from 'assert'
 import JSON5 from 'json5'
 import { startServersOnce, cleanup, launchBrowser, openApp, captureStableWithBox, rowBoxSel, dialogRowBoxSel, waitUntilExist, getResolvedActiveTargets, assertBaselineMatch, dismissResultModal, captureBaseSeedOnce, resetDb, restoreDbOnce, setDialogModeWithShots, dialogEnableCheckboxSel, openChipsAllWithShots, dialogChipsVisibleTargets, readDialogChipsRow, resizeWindowForChips, setChipsAllModeWithShots, setLang, MDI, iconBtn, DLG_MDI, dlgBtn, waitDialogGrid, toggleDialogEnable, clickDialogSave, waitDialogClosed, gotoGrups, gotoPemis, toggleEditMode, openBelongDialog, saveBelongAndWaitModal, assertModalMsg } from './tools/e2e-setup.mjs'
 //產製端與比對端同一案例管線（runBaselineCase）與截圖前篩選（createBaselineGate），規格詳 w-package-tools-e2e 之 README.md §2.1-2.2
-import { runBaselineCase, createBaselineGate } from './tools/e2eLib.mjs'
+import { runBaselineCase, createBaselineGate, LAUNCH_HOOK_TIMEOUT_MS } from './tools/e2eLib.mjs'
 
 const PICS_DIR = './test/pics/rela-grup-pemi'
 const LANGS = ['eng', 'cht']
@@ -616,7 +616,7 @@ else {
         describe(`e2e-rela-grup-pemi (${lang})`, function() {
             this.timeout(180000)
             before(async function() {
-                this.timeout(200000)
+                this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
                 await startServersOnce()
                 if (!BASE_SEED) { BASE_SEED = await captureBaseSeedOnce('grups') }
             })

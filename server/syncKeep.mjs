@@ -4,19 +4,15 @@
 //  countSrcKeyRenumber: 同一 from 同一批內出現「同名異 srcKey」(疑似外部來源鍵重編)之筆數, 供 warn log 與頁面提示(外部來源鍵不穩定時, 來源鍵消失＝刪除會每次清理引用而抹掉後台指派, 不加開關, 以提示處理; 原 countIdRenumber 之 id 口徑隨差異同步改為 srcKey)
 
 
+import toId from '../src/js/toId.mjs'
+
+
 let isStr = (v) => typeof v === 'string'
 let isObj = (v) => v !== null && typeof v === 'object'
-let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 
 
-//toId: 列之 id 取字串形式(非空字串; 有限數字取其字串), 否則 null(同 refCascade.fillIdlessIds)
-let toId = (v) => {
-    let id = isObj(v) ? v.id : undefined
-    if (isStr(id) && id !== '') {
-        return id
-    }
-    return (typeof id === 'number' && Number.isFinite(id)) ? String(id) : null
-}
+//rowId: 列之 id 之字串形式, null 為無 id
+let rowId = (v) => toId(isObj(v) ? v.id : undefined)
 
 
 /**
@@ -27,7 +23,7 @@ let toId = (v) => {
  * @returns {Array} 回傳布林陣列, 第 k 項為第 k 列是否自帶該鍵(自有屬性)
  */
 function markHasKey(rowsRaw, key) {
-    return rowsRaw.map((v) => isObj(v) && hasOwn(v, key))
+    return rowsRaw.map((v) => isObj(v) && Object.hasOwn(v, key))
 }
 
 
@@ -70,7 +66,7 @@ function keepAssignOnMissing({ rows, hasKey, rowsOldSameFrom, mappingBy = 'id', 
         if (hasKey[k] === true || !isObj(v)) {
             return v
         }
-        let id = toId(v)
+        let id = rowId(v)
         let o = null
         if (id !== null) {
             o = oldById.has(id) ? oldById.get(id) : null
@@ -101,7 +97,7 @@ function keepAssignOnMissing({ rows, hasKey, rowsOldSameFrom, mappingBy = 'id', 
                 nConflict++
             }
         }
-        if (o === null || !hasOwn(o, key)) {
+        if (o === null || !Object.hasOwn(o, key)) {
             return v
         }
 
@@ -138,7 +134,7 @@ function keepAssignByEntity({ rows, hasKey, rowsOldSameFrom, key, cascadeRename 
     let nameOf = (r) => (r.name === undefined ? '' : r.name) //同 refCascade.entName: 缺欄視 ''
     let idsBatch = new Set()
     rows.forEach((v) => {
-        let id = toId(v)
+        let id = rowId(v)
         if (id !== null) {
             idsBatch.add(id)
         }
@@ -164,7 +160,7 @@ function keepAssignByEntity({ rows, hasKey, rowsOldSameFrom, key, cascadeRename 
         if (hasKey[k] === true || !isObj(v)) {
             return v
         }
-        let id = toId(v)
+        let id = rowId(v)
         let o = null
         if (id !== null) {
             o = oldById.has(id) ? oldById.get(id) : null
@@ -185,7 +181,7 @@ function keepAssignByEntity({ rows, hasKey, rowsOldSameFrom, key, cascadeRename 
                 nConflict++
             }
         }
-        if (o === null || !hasOwn(o, key)) {
+        if (o === null || !Object.hasOwn(o, key)) {
             return v
         }
 

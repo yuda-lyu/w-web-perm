@@ -10,6 +10,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { execSync } from 'child_process'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import ds from '../src/schema/index.mjs'
 import validateRowsBeforeWrite, { maxIdBytes } from '../server/validateRows.mjs'
 import { mkTable, mkProcOrm } from './tools/unitOrm.mjs'
@@ -271,6 +272,44 @@ describe('unit-validateRows (寫入前驗證之判準, ADR-026)', function() {
     })
 
     //外審 sol#8: 列物件本身以 Symbol.toStringTag 偽稱 Array 時, 依 toString 判型之 iseobj 會略過其全部欄位; 列只要是物件(非 null、非真陣列)就逐欄檢查
+    it('VR-OPT-001 選項只讀自有鍵且不因讀取而拋錯: 繼承之 idRequired／rowsIdOnly 視為未給; 讀取即拋錯者視為未給', function() {
+        let rows = [{ name: 'a' }, { id: 'x', name: 'b' }]
+        assert.strict.equal(validateRowsBeforeWrite(rows, Object.create({ idRequired: true, rowsIdOnly: [{ id: 'x' }] })), null)
+        let bad = {}
+        for (let k of ['idRequired', 'rowsIdOnly']) {
+            Object.defineProperty(bad, k, { enumerable: true, get: () => {
+                throw new Error('getter')
+            } })
+        }
+        assert.strict.equal(validateRowsBeforeWrite(rows, bad), null)
+        //對照: 自有鍵照常生效; idRequired 只有恰為 true 才生效
+        assert.strict.deepEqual(validateRowsBeforeWrite(rows, { idRequired: true }), { reason: 'idInvalid', k: 0, field: 'id' })
+        assert.strict.deepEqual(validateRowsBeforeWrite(rows, { rowsIdOnly: [{ id: 'x' }] }), { reason: 'idDuplicate', k: -1, field: 'id' })
+        for (let v of ['true', 1, 'y', {}]) {
+            assert.strict.equal(validateRowsBeforeWrite(rows, { idRequired: v }), null)
+        }
+    })
+
+    it('VR-OPT-002 兩選項給了而無效者: debug 為 true 時各提示一次且不帶輸入值; 有效、未給或未開 debug 者不提示', function() {
+        let rows = [{ id: 'x', name: 'b' }]
+        let msgs = []
+        let funLog = (msg) => msgs.push(msg)
+        getOptReader.resetWarned()
+        for (let opt of [{}, { idRequired: true, rowsIdOnly: [] }, { idRequired: false, rowsIdOnly: [{ id: 'y' }] }]) {
+            assert.strict.equal(validateRowsBeforeWrite(rows, { ...opt, debug: true, funLog }), null)
+        }
+        assert.strict.equal(validateRowsBeforeWrite(rows, { idRequired: 'leak-1', rowsIdOnly: 'leak-2', funLog }), null)
+        assert.strict.deepEqual(msgs, [])
+        for (let k = 0; k < 2; k++) {
+            assert.strict.equal(validateRowsBeforeWrite(rows, { idRequired: 'leak-1', rowsIdOnly: 'leak-2', debug: true, funLog }), null)
+        }
+        assert.strict.deepEqual(msgs, [
+            '[validateRowsBeforeWrite] invalid opt.idRequired: must be true or false, using default false',
+            '[validateRowsBeforeWrite] invalid opt.rowsIdOnly: must be an array, using default []',
+        ])
+        getOptReader.resetWarned()
+    })
+
     it('VR-OI-007 列物件以 Symbol.toStringTag 偽稱 Array(自有鍵仍為 id／name) → 仍逐欄檢查(htmlMarkup); 真陣列元素與 null、原始值之列不檢欄位', function() {
         let spoof = Object.defineProperty({ id: 'spoof', name: 'x<y' }, Symbol.toStringTag, { value: 'Array' })
         assert.strict.deepEqual(validateRowsBeforeWrite([spoof]), { reason: 'htmlMarkup', k: 0, field: 'name' })
@@ -328,7 +367,8 @@ describe('unit-validateRows (寫入前驗證之判準, ADR-026)', function() {
     //且各檔皆在第一個寫入之前呼叫 validateRowsBeforeWrite; WWebPerm.mjs 只經 syncCore() 注入 procOrm／woItems, 自身不得再有任何寫入呼叫(出現即紅: 外部匯入之驗證只能有 syncCore.mjs 一處).
     //寫入呼叫之判別放寬為: 任何 .insert(／.save(／.del(／.delAll(／.mix( 或 procOrm( 呼叫(不限參數名與字面方法名; 外審 sol#10);
     //資料通道 dataChannel.mjs 之 procOrm 為泛用轉呼叫且只放行 select(ADR-026, 由 unit-dataChannel 守護), 排除在掃描外
-    let writeRe = /\.(insert|save|del|delAll|mix)\(|\bprocOrm\(/
+    //cst 為 lockSave.mjs 之占位容器(wsemi cacheSt), 其 del 只釋放記憶體內之占位, 不是 ORM 寫入
+    let writeRe = /(?<!\bcst)\.(insert|save|del|delAll|mix)\(|\bprocOrm\(/
     let scanFirst = (lines) => {
         let iWrite = lines.findIndex((l) => writeRe.test(l.text))
         let iValidate = lines.findIndex((l) => /\bvalidateRowsBeforeWrite\(/.test(l.text))

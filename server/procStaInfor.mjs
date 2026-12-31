@@ -1,6 +1,6 @@
 import ot from 'dayjs'
 import get from 'lodash-es/get.js'
-import isestr from 'wsemi/src/isestr.mjs'
+
 import isfun from 'wsemi/src/isfun.mjs'
 import cache from 'wsemi/src/cache.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
@@ -68,14 +68,11 @@ function genMockStaEventTable(mock = true) {
 function proc(opt = {}) {
 
 
-    //fdLog
-    let fdLog = get(opt, 'fdLog', '')
-    if (!isestr(fdLog)) {
-        fdLog = './logs'
-    }
+    //fdLog, 有效性由入口(WWebPerm 之 opt.logFd)檢查
+    let fdLog = get(opt, 'fdLog', './logs')
 
 
-    //mock（e2e 統計圖穩定用）
+    //mock（e2e 統計圖穩定用）, 有效值 false、true、'many', 有效性由入口(WWebPerm 之 opt.staEventMock)檢查
     let mock = get(opt, 'mock', false)
 
 

@@ -1,6 +1,9 @@
 import get from 'lodash-es/get.js'
 import genPm from 'wsemi/src/genPm.mjs'
 import haskey from 'wsemi/src/haskey.mjs'
+import isarr1 from 'wsemi/src/isarr1.mjs'
+import isestr from 'wsemi/src/isestr.mjs'
+import isHttpUrl from 'wsemi/src/isHttpUrl.mjs'
 import ltdtpick from 'wsemi/src/ltdtpick.mjs'
 import fetchJson from '../src/fetchJson.mjs'
 
@@ -65,14 +68,36 @@ let kpKs = {
 }
 
 
+//URL_BASE: 供檢核相對網址用之基底(瀏覽器端可給同源之相對網址), 只用於判定, 不影響送出之網址
+let URL_BASE = 'http://localhost/'
+
+
+/**
+ * 將外部來源之資料送至權限伺服器, 依 srcKey 差異同步至指定資料表
+ *
+ * 引數於送出前檢核, 無效者以固定鍵拒絕而不送出請求
+ *
+ * @param {String} url 輸入接入網址, 例如 http://localhost:11006/syncAndReplaceTabs?keyTable={keyTable}&token={token}, 瀏覽器端可為相對網址
+ * @param {String} keyTable 輸入資料表名, 為 'targets'、'pemis'、'grups'、'users' 其一
+ * @param {String} from 輸入資料來源名稱, 為非空字串
+ * @param {Array} rows 輸入資料列陣列, 至少一列, 各列須帶 srcKey 而不得帶 id
+ * @returns {Promise} 回傳Promise, resolve回傳伺服器之成功訊息, reject回傳 'invalidUrl'、'invalidKeyTable'、'invalidFrom'、'invalidRows'、伺服器之錯誤訊息, 或連線失敗之 { kind, status, message }
+ */
 async function provideTabs(url, keyTable, from, rows) {
-    //url: 伺服器提供的接入網址, 例如 http://localhost:11006/syncAndReplaceTabs?keyTable={keyTable}&token={token}
-    //keyTable: 資料表名
-    //from: 指陣列數據來源
-    //rows: 陣列數據
 
     //pm
     let pm = genPm()
+
+    //check url, from, rows
+    if (!isHttpUrl(url, { base: URL_BASE })) {
+        return Promise.reject('invalidUrl')
+    }
+    if (!isestr(from)) {
+        return Promise.reject('invalidFrom')
+    }
+    if (!isarr1(rows)) {
+        return Promise.reject('invalidRows')
+    }
 
     //ks
     if (!haskey(kpKs, `ks_${keyTable}`)) {

@@ -111,20 +111,22 @@ describe('unit-wwebperm-init (已移除設定之 fail-fast、資料通道授權�
 
     //R-OPT-01(ADR-054): 給了而無效之設定於建構時即拋固定訊息(不含輸入值), 不靜默改用預設; 先於建立 log 檔與開啟資料庫
     //  輸入空間: serverPort 13 種(含 0、超出上限、十六進位文字、空字串、他型)、mappingBy 7 種、logNumKeep 9 種; 有效 {未給, null, 數字, 數字字串} 見 INIT-004
-    it('INIT-003 serverPort、mappingBy、logNumKeep 給了而無效 → 建構即拋固定訊息, 不建立 log 檔、不開資料庫', function() {
+    it('INIT-003 serverPort、mappingBy、logNumKeep、logFd 給了而無效 → 建構即拋固定訊息, 不建立 log 檔、不開資料庫', function() {
         let msgs = {
             serverPort: 'invalid opt.serverPort: must be an integer from 1 to 65535',
             mappingBy: `invalid opt.mappingBy: must be one of 'id', 'email', 'name'`,
             logNumKeep: 'invalid opt.logNumKeep: must be an integer from 1 to 1000000000',
+            logFd: 'invalid opt.logFd: must be a non-empty string',
         }
         let vals = {
             serverPort: [0, '0', -1, 1.5, 65536, 70000, '', 'abc', '0x10', true, false, [], {}],
             mappingBy: ['', 'ID', 'idd', 'from', 1, true, ['id']],
             logNumKeep: [0, -1, 1.5, 'abc', '0x10', 1000000001, true, [], {}],
+            logFd: ['', 5, true, [], {}],
         }
         let cases = Object.keys(vals).flatMap((k) => vals[k].map((v, i) => ({ k, v, url: path.join(fdTmp, `db-003-${k}-${i}`), logFd: path.join(fdTmp, `logs-003-${k}-${i}`) })))
         let rs = runChild(cases)
-        assert.strict.equal(rs.length, 29)
+        assert.strict.equal(rs.length, 34)
         rs.forEach((r, i) => {
             let label = `${cases[i].k}=${JSON.stringify(cases[i].v)}`
             assert.strict.deepEqual({ threw: r.threw, msg: r.msg, dbExists: r.dbExists }, { threw: true, msg: msgs[cases[i].k], dbExists: false }, label)
@@ -153,11 +155,11 @@ describe('unit-wwebperm-init (已移除設定之 fail-fast、資料通道授權�
         let code = sourceLines(fpWWebPerm, 'code').map((l) => l.text).join('\n')
         let line = `rd.int('checkTimeoutMs', 10000, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')`
         assert.strict.equal(code.split(line).length, 2, 'WWebPerm.mjs')
-        assert.strict.equal(code.split(`let rd = getOptReader('w-web-perm', opt)`).length, 2, '無效而改用預設者之警告須以套件名起首')
+        assert.strict.equal(code.split(`let rd = getOptReader('w-web-perm', opt, { known: OPT_KEYS })`).length, 2, '無效而改用預設者之警告須以套件名起首')
         let codeHapi = fs.readFileSync(path.join(projRoot, 'node_modules', 'w-serv-hapi', 'src', 'WServHapiServer.mjs'), 'utf8')
         assert.strict.equal(codeHapi.split(line).length, 2, 'w-serv-hapi')
-        let iLog = code.indexOf('let srLog = srLogInit(opt)')
-        for (let s of ['rd.strictInt(\'serverPort\'', 'rd.strictEnum(\'mappingBy\'']) {
+        let iLog = code.indexOf('let srLog = srLogInit({ logFd, ')
+        for (let s of ['rd.strictInt(\'serverPort\'', 'rd.strictEnum(\'mappingBy\'', 'rd.strictPath(\'logFd\'']) {
             assert.strict.ok(code.indexOf(s) > 0 && code.indexOf(s) < iLog, `${s} 須先於 srLogInit`)
         }
     })
@@ -167,7 +169,7 @@ describe('unit-wwebperm-init (已移除設定之 fail-fast、資料通道授權�
         let ls = sourceLines(fpWWebPerm, 'code')
         let bad = ls.filter((l) => /\b(useCheckUser|getUserById|useExcludeWhenNotAdmin)\b/.test(blankStrings(l.text)))
         assert.strict.deepEqual(bad.map((l) => `:${l.no} ${l.text.trim()}`), [], '可執行碼不得出現三鍵之識別字')
-        let iSr = ls.find((l) => /let srLog = srLogInit\(opt\)/.test(l.text))
+        let iSr = ls.find((l) => /let srLog = srLogInit\(\{ logFd, /.test(l.text))
         let iChk = ls.find((l) => /\bcheckOptRemoved\(opt\)/.test(l.text))
         let iOrm = ls.find((l) => /\bWServOrm\(ds, WOrm, url, db, \{ funLog: genDiagFunLog\(\(o\) => srLog\.warn\(o\), \{ safeKeys: SAFE_KEYS \}\)\.funLog \}\)/.test(l.text)) //perm-run01(20261028): 第 5 參數僅 funLog(診斷輸出導入 srLog, R-ORM-DIAG-01); mig-perm(20261029): funLog 改由 wsemi 之 genDiagFunLog 產生; b-perm(20261030): 加 { safeKeys: SAFE_KEYS }(w-serv-orm 1.1.23 公開名單); 已移除之三鍵仍不得出現(上一斷言)
         assert.strict.ok(iSr && iChk && iOrm, `須有 srLogInit / checkOptRemoved(opt) / WServOrm(ds, WOrm, url, db, { funLog: genDiagFunLog((o) => srLog.warn(o), { safeKeys: SAFE_KEYS }).funLog }), 實得 ${JSON.stringify([iSr, iChk, iOrm].map((x) => x && x.no))}`)

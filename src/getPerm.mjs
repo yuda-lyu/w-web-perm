@@ -5,8 +5,27 @@ import isfun from 'wsemi/src/isfun.mjs'
 import fetchJson from './fetchJson.mjs'
 
 
+/**
+ * 以使用者之 token 向權限伺服器取得其權限資料
+ *
+ * 前後端皆可用; 每次呼叫送出一次 GET 請求, 不快取亦不重試. 權限伺服器之網址由呼叫端提供
+ *
+ * @param {String} url 輸入權限伺服器之網址, 須含 'token={token}', 其中 '{token}' 會代換為經編碼之 tokenTar, 例如 'http://localhost:11006/api/getPerm?token={token}'
+ * @param {String} tokenTar 輸入使用者之 token, 為非空字串
+ * @param {Object} [opt={}] 輸入設定物件, 預設 {}
+ * @param {Function} [opt.funConvertPerm] 輸入權限資料之轉換函數, 傳入取得之權限資料, 回傳轉換後之非空物件或以其落定之 Promise, 未給則不轉換
+ * @returns {Promise} 回傳 Promise, 於請求與轉換皆完成後落定; resolve 回傳權限資料物件, 內容為該使用者之資料加上 grupsNames(有效群組名稱, 以分號連接)與 rules(各管控對象之有效權限);
+ *   reject 回傳固定字串: 'invalidUrl'、'invalidTokenTar'、'noTokenInUrl'(引數無效, 不送出請求)、'cannotGetUserByUrl'(連線失敗或回應非 2xx)、
+ *   'cannotGetUserDataByUrl'(回應不是 JSON, 或伺服器回覆失敗)、'noUserDataByUrl'(權限資料不是非空物件)、'noUserDataAfterConvert'(轉換函數拋錯、被拒或未回傳非空物件)
+ * @example
+ *
+ * import getPerm from 'w-web-perm/src/getPerm.mjs'
+ *
+ * let ur = await getPerm('http://localhost:11006/api/getPerm?token={token}', '{token-of-user}')
+ * console.log(ur.grupsNames, ur.rules)
+ *
+ */
 async function getPerm(url, tokenTar, opt = {}) {
-    //url: http://localhost:11006/api/getPerm?token={token}
     let errTemp = null
     let isErr = false //以旗標判斷是否失敗, 不以錯誤值判斷(錯誤值本身可為 null)
 

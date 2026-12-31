@@ -36,15 +36,6 @@ function normTimeInterval(timeInterval) {
 }
 
 
-function normFdLog(opt) {
-    let fdLog = get(opt, 'fdLog')
-    if (!isestr(fdLog)) {
-        fdLog = './logs'
-    }
-    return fdLog
-}
-
-
 //timeLength 上限(天): 10 年(同 w-web-api). 超過此範圍之查詢無實務意義, 且 kpTime 長度為 timeLength×24 (hr 粒度), 再大單是建陣列即長時間阻塞主執行緒
 const MAX_TIME_LENGTH_DAY = 3650
 
@@ -77,6 +68,20 @@ function parseTimeLength(timeLength) {
 }
 
 
+/**
+ * 取統計之現在時刻(staEvent 與 staEventTable 共用): 測試可由 opt.timeNow(epoch ms)釘住, 須為 TIME_NOW_MIN～TIME_NOW_MAX 之有限毫秒時刻(number), 其餘(NaN、±Infinity、超出範圍、非數字)視為未給而取現在(規格 K3)
+ * - 為什麼限範圍而非只檢 isValid: timeNow 本身為有效 Date(如 8.64e15)時, 其後之 subtract(nDay)／add(1, unit) 仍會溢位成 Invalid Date, isAfter 恆為 false, 使 genPlan 之 kpTime 迴圈無窮(2026-11-23 獨立複審實測 8.64e15、-8.64e15)
+ *
+ * @param {Object} opt 輸入設定物件
+ * @returns {Object} 回傳 { now, isPinned }, now 為 dayjs 時刻, isPinned 為 opt.timeNow 是否被採用
+ */
+function pickTimeNow(opt) {
+    let timeNow = get(opt, 'timeNow')
+    let isPinned = typeof timeNow === 'number' && timeNow >= TIME_NOW_MIN && timeNow <= TIME_NOW_MAX
+    return { now: isPinned ? ot(timeNow) : ot(), isPinned }
+}
+
+
 function genPlan(timeLength = 7, timeInterval = 'hr', opt = {}) {
 
     //timeLength 驗證, 須先於任何以之計算(下方 subtract 與 kpTime 迴圈)
@@ -85,19 +90,16 @@ function genPlan(timeLength = 7, timeInterval = 'hr', opt = {}) {
         throw new Error('errTimeLengthInvalid')
     }
 
-    //fdLog
-    let fdLog = normFdLog(opt)
+    //fdLog, 有效性由入口(WWebPerm 之 opt.logFd)檢查
+    let fdLog = get(opt, 'fdLog', './logs')
 
     //timeInterval, fmt, unit
     let ti = normTimeInterval(timeInterval)
     let fmt = ti === 'day' ? 'YYYY-MM-DD' : 'YYYY-MM-DDTHH'
     let unit = ti === 'day' ? 'day' : 'hour'
 
-    //now, 測試可由 opt.timeNow (epoch ms) 釘住; 須為 1970～2100 年內之有限毫秒時刻(TIME_NOW_MIN～TIME_NOW_MAX), 其餘(NaN、±Infinity、超出範圍)視為未給改用現在(規格 K3).
-    //  why 範圍而非只檢 isValid: timeNow 本身為有效 Date(如 8.64e15)時, 其後之 subtract(nDay)／add(1, unit) 仍會溢位成 Invalid Date, isAfter 恆為 false, 使下方 kpTime 迴圈無窮(2026-11-23 獨立複審實測 8.64e15、-8.64e15)
-    let timeNow = get(opt, 'timeNow')
-    let isNowOk = typeof timeNow === 'number' && timeNow >= TIME_NOW_MIN && timeNow <= TIME_NOW_MAX
-    let now = isNowOk ? ot(timeNow) : ot()
+    //now
+    let { now, isPinned } = pickTimeNow(opt)
 
     //tStart
     let tStart = now.subtract(nDay, 'day')
@@ -115,8 +117,8 @@ function genPlan(timeLength = 7, timeInterval = 'hr', opt = {}) {
     //labelEnd, 「現在」所屬桶之標籤 (輸出之上界, 見 buildOutput); 取自 tEnd 而非 kpTime 末項: 不依賴 kpTime 非空 (2026-11-23 起 timeLength 於入口限為 >= 0, kpTime 恆非空; 原 timeLength 為負時窗起點在未來而 kpTime 為空, 上界仍須存在, 此取法保留不動)
     let labelEnd = tEnd.format(fmt)
 
-    //timeNowPinned: opt.timeNow 是否被採用(isNowOk); staLogs 之 single-flight 鍵只在被採用時含 plan.timeNow(採用後之毫秒時刻), 未被採用者(退回現在)與未給同鍵(K4: 檢測之值即使用之值, 與 parseTimeLength 同一口徑)
-    return { fdLog, timeInterval: ti, fmt, unit, tStart, tStartMs, kpTime, labelEnd, timeNow: now.valueOf(), timeNowPinned: isNowOk, timeLength: nDay }
+    //timeNowPinned: opt.timeNow 是否被採用; staLogs 之 single-flight 鍵只在被採用時含 plan.timeNow(採用後之毫秒時刻), 未被採用者(退回現在)與未給同鍵(K4: 檢測之值即使用之值, 與 parseTimeLength 同一口徑)
+    return { fdLog, timeInterval: ti, fmt, unit, tStart, tStartMs, kpTime, labelEnd, timeNow: now.valueOf(), timeNowPinned: isPinned, timeLength: nDay }
 }
 
 
@@ -231,7 +233,8 @@ async function scanFile(fp, tStartMs, fmt, labeler = null) {
         labeler = createBucketLabeler(fmt)
     }
 
-    let agg = { minTimeMs: null, ev: {} }
+    //計數容器一律無原型: event 為日誌內容(任意字串), 一般物件之原型鍵(constructor、__proto__ 等)會被誤判為已有資料或指派無效(規則帳本 R-KEY-01)
+    let agg = { minTimeMs: null, ev: Object.create(null) }
 
     await readLines(fp, (line) => {
 
@@ -267,7 +270,7 @@ async function scanFile(fp, tStartMs, fmt, labeler = null) {
         let label = labeler(tms)
         let b = agg.ev[label]
         if (b === undefined) {
-            b = { count: 0, kp: {} }
+            b = { count: 0, kp: Object.create(null) }
             agg.ev[label] = b
         }
         b.count += 1
@@ -301,7 +304,7 @@ function mergeAgg(target, agg) {
         let s = agg.ev[label]
         let b = target[label]
         if (b === undefined) {
-            b = { count: 0, kp: {} }
+            b = { count: 0, kp: Object.create(null) }
             target[label] = b
         }
         b.count += s.count
@@ -329,7 +332,7 @@ function buildOutput(merged, kpTime, labelEnd = null) {
     //  上界為「桶」非「時刻」: 現在所屬桶內略晚於現在之紀錄 (統計執行期間新寫入者) 照計
     //  只在輸出層過濾: 掃描 (scanFile) 與檔級快取不依 timeNow 之上界, 故 timeNow 後移至紀錄之後時該桶仍會出現
     //  (原註解「對齊原 merge({}, kpTime, gsLog)」: 改造前實作無上界, 重構時連同此缺陷保留, 並非規格; 不得為「對齊改造前實作」而恢復聯集)
-    let kp = {}
+    let kp = Object.create(null)
     for (let label of kpTime) {
         kp[label] = { count: 0 }
     }
@@ -341,7 +344,9 @@ function buildOutput(merged, kpTime, labelEnd = null) {
             continue
         }
         let b = merged[label]
-        kp[label] = { count: b.count, ...b.kp }
+        //count 為總數之保留鍵: 日誌之 event 恰為 'count' 者只計入總數, 不得覆寫總數
+        kp[label] = { count: 0, ...b.kp }
+        kp[label].count = b.count
     }
     return Object.keys(kp)
         .sort()
@@ -401,7 +406,7 @@ async function run(plan, opt = {}) {
 
     //分流: 快取可沿用 vs 需重掃
     let toScan = []
-    let kpAgg = {}
+    let kpAgg = Object.create(null)
     for (let f of files) {
         let c = useCache ? cacheDir.get(f.name) : undefined
         //沿用條件: 檔未變 + 彙總完整 (掃描時無行被窗過濾: minTimeMs > scanTStartMs) + 整檔仍在新窗內 (minTimeMs > 新 tStartMs)
@@ -432,7 +437,7 @@ async function run(plan, opt = {}) {
     let errors = []
     if (toScan.length > 0) {
         let rs = await scanFilesFn(toScan.map((f) => ({ path: f.path, name: f.name })), plan.tStartMs, plan.fmt)
-        let kpRs = {}
+        let kpRs = Object.create(null)
         for (let r of rs) {
             kpRs[r.name] = r
         }
@@ -458,7 +463,7 @@ async function run(plan, opt = {}) {
     }
 
     //merge
-    let merged = {}
+    let merged = Object.create(null)
     for (let f of files) {
         let agg = kpAgg[f.name]
         if (agg) {
@@ -537,7 +542,7 @@ function toMsForTable(t, nowMs) {
 
 //掃一批檔案累計各 event 之巢狀窗計數; 單檔失敗略過 (worker 端亦呼叫此函式)
 async function scanTableFiles(files, nowMs) {
-    let kp = {}
+    let kp = Object.create(null) //無原型: 鍵為日誌之 event(規則帳本 R-KEY-01)
     let errors = []
     for (let f of files) {
         try {
@@ -589,12 +594,11 @@ async function scanTableFiles(files, nowMs) {
 //staTable: staEventTable 之核心入口, 回傳 { rs, stat }
 async function staTable(opt = {}) {
 
-    //fdLog
-    let fdLog = normFdLog(opt)
+    //fdLog, 有效性由入口(WWebPerm 之 opt.logFd)檢查
+    let fdLog = get(opt, 'fdLog', './logs')
 
     //now
-    let timeNow = get(opt, 'timeNow')
-    let now = (typeof timeNow === 'number') ? ot(timeNow) : ot()
+    let { now } = pickTimeNow(opt)
     let nowMs = now.valueOf()
 
     //scanTableFilesFn, callWorker 注入 worker 版

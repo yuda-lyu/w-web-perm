@@ -38,11 +38,11 @@
 | 流程_後台使用者清單 | E2E-001~012 | `e2e-users` | e2e |
 | 流程_後台群組清單 | E2E-001~010 | `e2e-grups` | e2e |
 | 流程_後台權限清單 | E2E-001~010 | `e2e-pemis` | e2e |
-| 流程_後台標的清單 | E2E-001~011(E2E-011 2026-10-14 新增: 路徑含 HTML 標記被拒且資料不變) | `e2e-targets` | e2e |
-| 流程_使用者群組關聯 | E2E-001~010 | `e2e-rela-user-grup` | e2e |
+| 流程_後台標的清單 | E2E-001~014(E2E-011 2026-10-14 新增: 路徑含 HTML 標記被拒且資料不變; E2E-014 2026-12-31 新增: 標的表為空時新增第一筆) | `e2e-targets` | e2e |
+| 流程_使用者群組關聯 | E2E-001~010、E2E-017(2026-12-31 新增: 使用者頁唯讀、群組頁可編) | `e2e-rela-user-grup` | e2e |
 | 流程_群組權限關聯 | E2E-001~007 | `e2e-rela-grup-pemi` | e2e |
 | 流程_權限規則關聯 | E2E-001~006 | `e2e-rela-pemi-rule` | e2e |
-| 流程_應用啟動與登入 | E2E-001~005 | `e2e-init`(打後端 dist, 非 dev server) | e2e |
+| 流程_應用啟動與登入 | E2E-001~009 | `e2e-init`(打後端 dist, 非 dev server; E2E-009 2026-12-31 新增: 以 `/index.html` 開啟, 打 dev server) | e2e |
 | 流程_統計資訊事件展示 | E2E-001~008 | `e2e-stainfor`(`staEventMock`; E2E-008 以 case `settings:{ staEventMock:'many' }` 換 13 事件) | e2e |
 | 流程_統計資訊事件展示〈補充〉`getStaEvent` 輸出契約 | FB-1～FB-5(2026-11-03, R-STA-FUTURE-01, ADR-048) | `unit-staLogs-futureBucket`(53 案; `STALOGS_CORE_MODULE` 可指向副本供修前紅與變異)、`unit-staEvent-golden` GOLD-001(未來桶與最末列斷言) | unit |
 | 流程_後台導覽版面 | E2E-001~003 | `e2e-layout`(統計頁截圖以 `staEventMock` 定值; E2E-003 含統計圖圖例檢查) | e2e |

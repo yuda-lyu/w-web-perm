@@ -197,7 +197,7 @@ describe('unit-sdk-tokenSafety', function() {
         //provideTabs
         let e2 = null
         try {
-            await provideTabs('http://127.0.0.1:99999/syncAndReplaceTabs?keyTable=grups&token=SYNTH-SYNC-SECRET', 'grups', 'f', [{ id: 'x1', name: 'n' }])
+            await provideTabs('http://127.0.0.1:1/syncAndReplaceTabs?keyTable=grups&token=SYNTH-SYNC-SECRET', 'grups', 'f', [{ id: 'x1', name: 'n' }])
         }
         catch (err) {
             e2 = err

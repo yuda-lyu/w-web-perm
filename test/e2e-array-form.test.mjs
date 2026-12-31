@@ -30,7 +30,7 @@
 //  ②AF-035: 被勾選啟用之 john-off 須為後台列(外部列之身分欄與 isActive 唯讀, 後台無從編輯), 前置改以後台寫入 RPC 新增停用之同名使用者(對應鍵仍於新增當時之預設 id, 其後才重啟為 name);
 //  ③AF-036／037／038／039／041: 被改名／刪除之主體(群組／權限)與引用端夾具改為後台列(經 updateXxx 新增), 唯「外部來源之引用端」(ren-ext／ren-gx／del-ue／del-ge)只能經同步端點建立(後台新增外部列被拒 saveFromNotAllowed),
 //  其 cgrups／cpemis 為指派欄, 由伺服端引用連帶改寫(不受守門限制); 另把夾具建立移入 try(夾具中途失敗仍走 finally 還原, 否則殘列使後續案誤報重複).
-//perm-run03(外部匯入改依來源鍵 srcKey 差異同步; R-IMPORT-01、規格 C:\opensrcOper\dspec\外部匯入之定義與機制.md): 同步端點不再收 id(帶 id 整批拒收 idNotAllowed)、每列須帶 srcKey; 外部列之 id 由伺服端產生(新增配新 id、修改保留 id)。
+//perm-run03(外部匯入改依來源鍵 srcKey 差異同步; R-IMPORT-01、規格 <主控專案>/dspec/外部匯入之定義與機制.md): 同步端點不再收 id(帶 id 整批拒收 idNotAllowed)、每列須帶 srcKey; 外部列之 id 由伺服端產生(新增配新 id、修改保留 id)。
 //  ①本檔各外部列夾具之 id 欄(U_ID／id-arr-g／id-ren-ext 等)改為「標籤」＝送入同步端點之 srcKey(本檔 syncRows／seedArrayForm 送出時改送 srcKey 並丟掉 id);
 //  ②凡以標籤當真實 id 者(readDbField、rowOfSnap、列比對)一律先經 realId／srcKey 解析——見檔內 realId、keyOf; getResolvedActiveTargets〔getPermUserInfor〕perm-run05 起 userId 依登入對應解析(外部列傳 srcKey、後台列傳 id), 包裝改經 loginKeyOf;
 //  ③同分區再送一批為差異同步(依 srcKey 新增／修改／刪除／不變), 不再整批取代: 每案 beforeEach 重送夾具 → 被前案改過之夾具列依 srcKey 還原為夾具值(夾具各列皆帶 cgrups／cpemis／crules 鍵, 指派欄亦被還原);
@@ -43,6 +43,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import JSON5 from 'json5'
 import { startServersOnce, launchBrowser, openApp, saveAndWaitModal, clickSave, assertModalMsg, dismissResultModal, gotoUsers, gotoGrups, gotoPemis, toggleDialogEnable, clickDialogSave, clickDialogClose, waitDialogClosed, openBelongDialog, saveBelongAndWaitModal, getResolvedActiveTargets as getResolvedActiveTargetsById, setDialogMode, apiBaseUrl, clickAdd, typeIntoCell, waitUntilExist, setLang, checkRow, iconBtn, MDI, DLG_MDI, dlgBtn, readDialogChipsRow, restartBackend, genTempSettings } from './tools/e2e-setup.mjs'
+import { LAUNCH_HOOK_TIMEOUT_MS } from './tools/e2eLib.mjs'
 import { callRpc, TOKEN_ADMIN, TOKEN_APP, readTables, restoreTables } from './tools/api-setup.mjs'
 
 const FROM = 'appArrForm'
@@ -399,7 +400,7 @@ describe('e2e-array-form (陣列形式授權資料: 編輯器顯示與存檔, �
     let snap0 = null
 
     before(async function() {
-        this.timeout(400000)
+        this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
         await startServersOnce()
         snap0 = await readTables() //檔首現況(夾具尚未寫入), after 還原之依據
     })
@@ -1436,7 +1437,7 @@ describe('e2e-array-form run05 衝突之收嚴與提示 (R-PRINCIPLE-00; 語意�
     }
 
     before(async function() {
-        this.timeout(400000)
+        this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
         await startServersOnce()
         snap = await readTables()
         assert.deepEqual([snap.users.length, snap.grups.length, snap.pemis.length], [4, 4, 4], '前提: 本段開頭為 base seed(上一段已還原)')
@@ -2457,7 +2458,7 @@ describe('e2e-array-form run06 引用連帶: 改名預覽確認、刪除確認�
     }
 
     before(async function() {
-        this.timeout(400000)
+        this.timeout(LAUNCH_HOOK_TIMEOUT_MS)
         await startServersOnce()
         snap6 = await readTables()
         assert.deepEqual([snap6.users.length, snap6.grups.length, snap6.pemis.length], [4, 4, 4], '前提: 本段開頭為 base seed(上一段已還原)')

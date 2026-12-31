@@ -1,6 +1,7 @@
 import JSON5 from 'json5'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import getPropKey from './getPropKey.mjs'
+import toId from './toId.mjs'
 
 
 //引用連帶(規則帳本 R-PRINCIPLE-00 原則 6、適用表 m／n; R-REF-CASCADE-01; ADR-036): 群組／權限／標的「改名」或「被刪除」時, 引用它之授權字串須於同一次寫入內連帶更新:
@@ -17,7 +18,6 @@ let REF_OF = {
 
 
 let isStr = (v) => typeof v === 'string'
-let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 
 
 //keyOf: 引用名稱 → 比對鍵; 'ref' 只認字串(非字串名稱以 === 比對不到任何實體, 不動), 'rule' 與伺服端 mergeRules 同取屬性鍵轉型(R-KEY-PROP-01)
@@ -60,7 +60,7 @@ let listEntries = (kp, kind) => {
     let rs = []
     if (Array.isArray(kp)) {
         kp.forEach((el, i) => {
-            let name = (iseobj(el) && hasOwn(el, 'name')) ? el.name : i
+            let name = (iseobj(el) && Object.hasOwn(el, 'name')) ? el.name : i
             rs.push({ key: keyOf(name, kind), el, i, isObj: iseobj(el), isActive: iseobj(el) ? el.isActive : el })
         })
         return rs
@@ -160,7 +160,7 @@ function rewriteRefs(str, opt = {}) {
             })
         }
         entries.forEach((e) => {
-            let hasName = e.isObj && hasOwn(e.el, 'name')
+            let hasName = e.isObj && Object.hasOwn(e.el, 'name')
             if (isDel(e.key)) {
                 nDel++
             }
@@ -217,7 +217,7 @@ function rewriteRefs(str, opt = {}) {
 function diffRefTargets(p) {
     let keyTable = p ? p.keyTable : ''
     let rs = { renames: [], rename: new Map(), delNames: [], del: new Set(), oldById: new Map(), newById: new Map() }
-    if (!hasOwn(REF_OF, keyTable)) {
+    if (!Object.hasOwn(REF_OF, keyTable)) {
         return rs
     }
     let cascadeRename = !(p.opt && p.opt.cascadeRename === false)
@@ -307,7 +307,7 @@ function diffRefTargets(p) {
  */
 function planRefChanges(p) {
     let keyTable = p ? p.keyTable : ''
-    let ref = hasOwn(REF_OF, keyTable) ? REF_OF[keyTable] : null
+    let ref = Object.hasOwn(REF_OF, keyTable) ? REF_OF[keyTable] : null
     let plan = {
         err: null,
         keyTable,
@@ -448,16 +448,10 @@ function planRefChanges(p) {
  * @returns {Array} 回傳補好規劃 id 之新列陣列(複本)
  */
 function fillIdlessIds(keyTable, rowsPool, rows, rowsAvoid = []) {
-    let toId = (v) => {
-        let id = (v !== null && typeof v === 'object') ? v.id : undefined
-        if (isStr(id) && id !== '') {
-            return id
-        }
-        return (typeof id === 'number' && Number.isFinite(id)) ? String(id) : null
-    }
+    let idOf = (v) => toId((v !== null && typeof v === 'object') ? v.id : undefined)
     let idsGiven = new Set()
     rows.forEach((v) => {
-        let id = toId(v)
+        let id = idOf(v)
         if (id !== null) {
             idsGiven.add(id)
         }
@@ -479,7 +473,7 @@ function fillIdlessIds(keyTable, rowsPool, rows, rowsAvoid = []) {
         }
     })
     return rows.map((v, k) => {
-        let id = toId(v)
+        let id = idOf(v)
         if (id === null && keyTable !== 'targets' && v !== null && typeof v === 'object' && isStr(v.name) && pool.has(v.name) && pool.get(v.name).length > 0) {
             id = pool.get(v.name).shift()
         }

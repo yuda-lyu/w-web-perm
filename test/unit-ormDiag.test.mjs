@@ -405,9 +405,9 @@ describe('unit-ormDiag-sites (WServOrm 站點之靜態不變式)', function() {
     //(safeKeys 為 w-serv-orm 公開之 SAFE_KEYS, 第二道防線; 其接線之行為案見 unit-ormDiagSafeKeys.test.mjs)
     it('SITE-DIAG-001 server/WWebPerm.mjs 之 WServOrm 建構帶 { funLog: genDiagFunLog((o) => srLog.warn(o), { safeKeys: SAFE_KEYS }).funLog }, 於 srLogInit 之後; 自 wsemi 匯入', function() {
         let ls = sourceLines(fpWWebPerm, 'code')
-        let iSr = ls.find((l) => /let srLog = srLogInit\(opt\)/.test(l.text))
+        let iSr = ls.find((l) => /let srLog = srLogInit\(\{ logFd, /.test(l.text))
         let iOrm = ls.filter((l) => /\bWServOrm\(/.test(blankStrings(l.text)) && !/^import\b/.test(l.text.trim()))
-        A.ok(iSr, '找不到 let srLog = srLogInit(opt)')
+        A.ok(iSr, '找不到 let srLog = srLogInit({ logFd, …')
         A.equal(iOrm.length, 1, `server/WWebPerm.mjs 內 WServOrm( 呼叫須恰一處, 實得 ${JSON.stringify(iOrm.map((l) => l.no))}`)
         A.ok(/\bWServOrm\(ds, WOrm, url, db, \{ funLog: genDiagFunLog\(\(o\) => srLog\.warn\(o\), \{ safeKeys: SAFE_KEYS \}\)\.funLog \}\)/.test(iOrm[0].text), `WServOrm 須帶 { funLog: genDiagFunLog((o) => srLog.warn(o), { safeKeys: SAFE_KEYS }).funLog }, 實得 :${iOrm[0].no} ${iOrm[0].text.trim()}`)
         A.ok(iSr.no < iOrm[0].no, `srLogInit(:${iSr.no}) 須早於 WServOrm(:${iOrm[0].no})`)
@@ -447,7 +447,7 @@ describe('unit-ormDiag-sites (WServOrm 站點之靜態不變式)', function() {
     })
 
     //R-DIAG-01 D1: 單一實作——本套件不自寫轉接器: server/ormDiag.mjs 已刪, 且 funLog 識別字在可執行碼內只出現於 WWebPerm.mjs 之那一行
-    it('SITE-DIAG-004 不自寫診斷轉接器: server/ormDiag.mjs 不存在, funLog 識別字只出現於 WWebPerm.mjs 之 WServOrm 建構行(含離線工具 0 處)', function() {
+    it('SITE-DIAG-004 不自寫診斷轉接器: server/ormDiag.mjs 不存在, funLog 識別字只出現於 WWebPerm.mjs 之 WServOrm 建構行, 與把 opt.funLog 轉交 procLang、srLogInit 之兩行(含離線工具 0 處)', function() {
         A.ok(!fs.existsSync(fpOrmDiag), 'server/ormDiag.mjs 須已刪除(改用 wsemi 之 genDiagFunLog)')
         let hits = []
         for (let fp of scope()) {
@@ -457,8 +457,10 @@ describe('unit-ormDiag-sites (WServOrm 站點之靜態不變式)', function() {
                 }
             }
         }
-        A.equal(hits.length, 1, `funLog 識別字應恰一處, 實得 ${JSON.stringify(hits)}`)
-        A.ok(hits[0].startsWith('server/WWebPerm.mjs:'), `應在 server/WWebPerm.mjs, 實得 ${hits[0]}`)
+        A.equal(hits.length, 3, `funLog 識別字應恰三處, 實得 ${JSON.stringify(hits)}`)
+        A.ok(hits.every((h) => h.startsWith('server/WWebPerm.mjs:')), `應在 server/WWebPerm.mjs, 實得 ${hits}`)
+        let ls = sourceLines(path.join(projRoot, 'server', 'WWebPerm.mjs'), 'code').filter((l) => /\bfunLog\b/.test(blankStrings(l.text))).map((l) => l.text)
+        A.equal(ls.filter((t) => /\b(procLang|srLogInit)\(\{.*funLog: rd\.funLog \}\)/.test(t)).length, 2, '兩處為原樣轉交使用端之 opt.funLog(選項提示之出口)')
     })
 
     //設計 §6.1: wsemi 於 Node < 20.16 取不到 util.types, Proxy 不可偵測 → engines 提高; 相依 wsemi ≥ 1.9.33(genDiagFunLog 之 opt.safeKeys、getDiagSecrets 之 conns)、w-serv-orm ≥ 1.1.23(公開 SAFE_KEYS、已刪 getUrlSecrets)

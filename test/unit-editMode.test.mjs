@@ -14,7 +14,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import get from 'lodash-es/get.js'
-import createFuncEditable, { isPageEditable, SAVE_PAGES } from '../server/editMode.mjs'
+import createFuncEditable, { isPageEditable, SAVE_PAGES, PICK_KEYS } from '../server/editMode.mjs'
 import procLang from '../server/procLang.mjs'
 
 const projRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -143,7 +143,7 @@ describe('unit-editMode (畫面唯讀者後端亦拒絕寫入之判準, R-EDITMO
                 let f = createFuncEditable(kpMode)
                 for (let fn of Object.keys(SAVE_PAGES)) {
                     let want = SAVE_PAGES[fn].some((p) => kpMode[p][key] === 'y')
-                    assert.equal(f(fn), want, `${fn} ${JSON.stringify(kpMode)}`)
+                    assert.equal(f(fn).editable, want, `${fn} ${JSON.stringify(kpMode)}`)
                     nTrue += want ? 1 : 0
                 }
             }
@@ -154,21 +154,51 @@ describe('unit-editMode (畫面唯讀者後端亦拒絕寫入之判準, R-EDITMO
     it('EM-005 非所列之寫入函數名(含原型成員名)與未給設定者一律為 false', function() {
         let all = createFuncEditable({ targets: { mode: 'y' }, pemis: { mode: 'y' }, grups: { mode: 'y' }, users: { mode: 'y' } })
         for (let fn of ['getWebInfor', 'constructor', 'toString', '', undefined]) {
-            assert.equal(all(fn), false, String(fn))
+            assert.deepEqual(all(fn), { editable: false, pickKeys: null }, String(fn))
         }
-        assert.equal(all('updateTargets'), true) //對照
-        assert.equal(createFuncEditable({})('updateTargets'), false)
-        assert.equal(createFuncEditable(undefined)('updateUsers'), false)
-        assert.ok(Object.isFrozen(SAVE_PAGES) && Object.values(SAVE_PAGES).every((v) => Object.isFrozen(v)), '對照表不可改寫')
+        assert.deepEqual(all('updateTargets'), { editable: true, pickKeys: null }) //對照
+        assert.equal(createFuncEditable({})('updateTargets').editable, false)
+        assert.equal(createFuncEditable(undefined)('updateUsers').editable, false)
+        for (let kp of [SAVE_PAGES, PICK_KEYS]) {
+            assert.ok(Object.isFrozen(kp) && Object.values(kp).every((v) => Object.isFrozen(v)), '對照表不可改寫')
+        }
     })
 
     it('EM-006 值 for:grups 只對使用者頁有意義: 只有使用者頁設此值者可送出 updateUsers, 他頁設此值者皆不可送出', function() {
         for (let page of Object.keys(PAGES)) {
             let f = createFuncEditable({ [page]: { showMode: 'n', mode: 'for:grups' } })
             for (let fn of Object.keys(SAVE_PAGES)) {
-                assert.equal(f(fn), page === 'users' && fn === 'updateUsers', `${page} ${fn}`)
+                assert.equal(f(fn).editable, page === 'users' && fn === 'updateUsers', `${page} ${fn}`)
             }
         }
+    })
+
+    it('EM-009 採納範圍: 該表自己之頁可編輯者採納全部; 自己之頁唯讀而由他頁之對話框送出者、使用者頁為 for:grups 者只採納該指派欄(值 5 種 × 兩頁 × 兩鍵全組合)', function() {
+        let vals = ['y', 'n', undefined, 'Y', 'for:grups']
+        let cases = { updateUsers: ['users', 'grups', 'cgrups'], updateGrups: ['grups', 'pemis', 'cpemis'] } //函數 → [自己之頁, 開啟對話框之頁, 對話框所改之欄]
+        let count = {}
+        for (let [fn, [own, other, field]] of Object.entries(cases)) {
+            for (let s1 of vals) {
+                for (let m1 of vals) {
+                    for (let s2 of vals) {
+                        for (let m2 of vals) {
+                            let got = createFuncEditable({ [own]: { showMode: s1, mode: m1 }, [other]: { showMode: s2, mode: m2 } })(fn)
+                            let isPart = own === 'users' && m1 === 'for:grups' //使用者頁只可改所屬群組(不論是否顯示開關, 同改前)
+                            let isOwn = !isPart && (s1 === 'y' || m1 === 'y')
+                            let isOther = s2 === 'y' || m2 === 'y'
+                            let want = isOwn ? 'all' : ((isPart || isOther) ? field : 'reject')
+                            assert.deepEqual(got, { all: { editable: true, pickKeys: null }, [field]: { editable: true, pickKeys: [field] }, reject: { editable: false, pickKeys: null } }[want], `${fn} ${own}=${show(s1)}/${show(m1)} ${other}=${show(s2)}/${show(m2)}`)
+                            count[`${fn} ${want}`] = (count[`${fn} ${want}`] || 0) + 1
+                        }
+                    }
+                }
+            }
+        }
+        assert.deepEqual(count, { 'updateUsers all': 200, 'updateUsers cgrups': 125 + 108, 'updateUsers reject': 192, 'updateGrups all': 225, 'updateGrups cpemis': 144, 'updateGrups reject': 256 })
+        //每次回傳新陣列: 呼叫端改寫不影響其後之判定
+        let f = createFuncEditable({ grups: { mode: 'y' } })
+        f('updateUsers').pickKeys.push('isAdmin')
+        assert.deepEqual(f('updateUsers').pickKeys, ['cgrups'])
     })
 
     it('EM-007 拒絕之語系鍵 saveTableReadOnly 於 eng、cht 皆有文字且不同', function() {
@@ -181,13 +211,18 @@ describe('unit-editMode (畫面唯讀者後端亦拒絕寫入之判準, R-EDITMO
     })
 
     //EM-3 之接線: 八個設定鍵各自交到所屬之頁與鍵. 以 WWebPerm.mjs 之讀取敘述與物件原文執行, 每鍵給不同之值; 拒絕與放行之行為由 api-editModeSave 驗
-    it('EM-008 WWebPerm 交給判定函數之八個設定值各為 opt 之同名鍵(每鍵給不同之值, 逐格相同); 未給者皆為 n', function() {
+    it('EM-008 WWebPerm 交給判定函數之八個設定值各為 opt 之同名鍵(每鍵給不同之值, 逐格相同); 未給者皆為 n; 只有 modeEditUsers 另收 for:grups', function() {
         let code = readSrc('server/WWebPerm.mjs')
         let decls = code.match(/^ {4}let (?:showModeEdit|modeEdit)(?:Targets|Pemis|Grups|Users) = [^\n]*$/gm)
         assert.equal(decls && decls.length, 8, '讀取敘述須恰八處')
         let args = [...code.matchAll(/createFuncEditable\((\{\n[\s\S]*?\n {4}\})\)/g)]
         assert.equal(args.length, 1, 'createFuncEditable 之呼叫須恰一處')
-        let run = new Function('opt', 'get', `${decls.join('\n')}\nreturn ${args[0][1]}`) //eslint-disable-line no-new-func
+        let run = new Function('opt', 'readYn', `${decls.join('\n')}\nreturn ${args[0][1]}`) //eslint-disable-line no-new-func
+        let more = {}
+        let mkRead = (opt) => (key, m = []) => {
+            more[key] = m
+            return get(opt, key, 'n')
+        }
         let opt = {}
         let want = {}
         let none = {}
@@ -197,8 +232,11 @@ describe('unit-editMode (畫面唯讀者後端亦拒絕寫入之判準, R-EDITMO
             opt[`showModeEdit${nm}`] = want[page].showMode
             opt[`modeEdit${nm}`] = want[page].mode
         }
-        assert.deepEqual(run(opt, get), want)
-        assert.deepEqual(run({}, get), none)
+        assert.deepEqual(run(opt, mkRead(opt)), want)
+        assert.deepEqual(run({}, mkRead({})), none)
+        assert.equal(Object.keys(more).length, 8)
+        assert.deepEqual(Object.keys(more).filter((k) => more[k].length > 0).map((k) => [k, more[k]]), [['modeEditUsers', ['for:grups']]])
+        assert.equal(code.split(`let readYn = (key, more = []) => rd.enum(key, 'n', ['y', 'n', ...more])\n`).length, 2, '各旗標只收所列值, 其餘取 n')
     })
 
 })

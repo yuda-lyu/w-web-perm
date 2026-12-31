@@ -4,6 +4,8 @@
 //述語(ST-*):
 //  ST-001 同一目錄混存「舊格式行(含 raw、rawRestore、value 鍵)」與「新格式行(真 srLog 由真 procCore 流程寫出, 含 err 摘要)」→ 各 event 之計數＝兩種行各自筆數之和, 與其他鍵之有無與內容無關
 //  ST-002 新格式行之 event 集合與舊格式相同事件之名稱一致(未更名): 舊行與新行以同一組 event 名稱計數於同一個統計桶集合
+//  ST-004 logInterval 只收 'hr'、'day': 'hr' 每小時一檔, 'day' 每日一檔, 未給與其他值皆同 'hr'; 給了而無效者於 debug 開啟時提示一次且不帶輸入值(R-OPT-01)
+//  ST-005 未給 log 資料夾者, 寫入(srLog)與統計(procStaInfor、staLogsCore)皆用工作目錄下之 logs(R-OPT-01)
 //  ST-003 新行之每個鍵皆不影響統計輸出: 只改變非 event／time 之鍵(換成舊鍵、增刪鍵)後, 統計輸出逐位元相同
 //受測: server/staLogs/staLogsCore.mjs(staLogs)、server/srLog.mjs(真 srLog)、server/procCore.mjs(寫新行之真實流程)
 //與 unit-staEvent-golden 分工: golden 以既有 fixture 深比較舊格式輸出, 本檔守「新格式行與舊格式行混存」.
@@ -15,10 +17,12 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import ot from 'dayjs'
 import cacheSt from 'wsemi/src/cacheSt.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import ds from '../src/schema/index.mjs'
 import proc from '../server/procCore.mjs'
 import createLockSave from '../server/lockSave.mjs'
 import srLogInit from '../server/srLog.mjs'
+import procSta from '../server/procStaInfor.mjs'
 import { staLogs, staTable } from '../server/staLogs/staLogsCore.mjs'
 import { autoDecl } from './tools/declHelper.mjs'
 import { mkTable, mkCore } from './tools/unitOrm.mjs'
@@ -188,6 +192,51 @@ describe('unit-srLogStats (新舊 log 混存時後台統計仍依 event 正確�
         A.equal(nRewritten, nNews, '每個新行皆已改寫')
         let after = await sample()
         A.equal(after, before, '事件圖(hr、day)與事件表(staTable)之輸出皆與改寫前逐位元相同')
+    })
+
+    it('ST-004 logInterval 只收 hr、day: 未給與其他值皆為每小時一檔, 給了而無效者提示一次且不帶輸入值', async function() {
+        for (let [v, isHr, isWarn] of [[undefined, true, false], [null, true, false], ['hr', true, false], ['day', false, false], ['leak-week', true, true], ['', true, true], [1, true, true]]) {
+            let dir = path.join(fdRoot, `i${++seq}`)
+            fs.mkdirSync(dir, { recursive: true })
+            getOptReader.resetWarned()
+            let warns = []
+            let srLog = srLogInit({ logFd: dir, logInterval: v, debug: true, funLog: (...args) => warns.push(args) })
+            srLog.info({ event: 'e-interval' })
+            await srLog.clear()
+            let fs1 = fs.readdirSync(dir).filter((f) => f.endsWith('.log'))
+            A.equal(fs1.length, 1, `${String(v)}`)
+            A.equal(/^\d{4}-\d{2}-\d{2}T\d{2}\.log$/.test(fs1[0]), isHr, `${String(v)}: ${fs1[0]}`)
+            A.equal(/^\d{4}-\d{2}-\d{2}\.log$/.test(fs1[0]), !isHr, `${String(v)}: ${fs1[0]}`)
+            A.deepEqual(warns.map((args) => args[0]), isWarn ? [`[w-web-perm] invalid opt.logInterval: must be one of 'hr', 'day', using default 'hr'`] : [], `${String(v)}`)
+            A.ok(!JSON.stringify(warns).includes('leak-'))
+        }
+    })
+
+    it('ST-005 未給 log 資料夾: 寫入與統計皆用工作目錄下之 logs, 統計得剛寫入之事件', async function() {
+        let dir = path.join(fdRoot, `d${++seq}`)
+        fs.mkdirSync(dir, { recursive: true })
+        let cwd = process.cwd()
+        let r = null
+        try {
+            process.chdir(dir)
+            let srLog = srLogInit({})
+            srLog.info({ event: 'e-default' })
+            await srLog.clear()
+            let sta = procSta({})
+            r = {
+                event: await sta.getStaEvent('id-admin', 1, 'hr'),
+                table: await sta.getStaEventTable('id-admin'),
+                coreEvent: (await staLogs(1, 'hr', {})).rs,
+                coreTable: (await staTable({})).rs,
+            }
+        }
+        finally {
+            process.chdir(cwd)
+        }
+        A.deepEqual(fs.readdirSync(dir), ['logs'])
+        A.equal(fs.readdirSync(path.join(dir, 'logs')).filter((f) => f.endsWith('.log')).length, 1)
+        A.deepEqual([countBy(r.event), countBy(r.coreEvent)], [{ 'e-default': 1 }, { 'e-default': 1 }])
+        A.deepEqual([r.table, r.coreTable].map((rs) => rs.map((v) => [v.event, v.last1Day])), [[['e-default', 1]], [['e-default', 1]]])
     })
 
 })

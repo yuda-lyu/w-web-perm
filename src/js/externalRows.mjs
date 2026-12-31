@@ -16,7 +16,6 @@ let ASSIGN_FIELD = { users: 'cgrups', grups: 'cpemis', pemis: 'crules', targets:
 
 
 let isStr = (v) => typeof v === 'string'
-let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 let isObj = (v) => v !== null && typeof v === 'object'
 
 
@@ -58,7 +57,7 @@ function isExternalRow(row) {
  * @returns {Array} 回傳鎖定欄位名陣列
  */
 function getLockFields(keyTable, keys) {
-    let ka = hasOwn(ASSIGN_FIELD, keyTable) ? ASSIGN_FIELD[keyTable] : null
+    let ka = Object.hasOwn(ASSIGN_FIELD, keyTable) ? ASSIGN_FIELD[keyTable] : null
     return (Array.isArray(keys) ? keys : []).filter((k) => k !== 'id' && k !== 'from' && k !== 'order' && k !== ka && SERVER_FIELDS.indexOf(k) < 0)
 }
 
@@ -79,7 +78,7 @@ function restoreExternalOrder(rows, ltdtOld) {
     })
     return rows.map((row) => {
         let o = isObj(row) && isStr(row.id) ? oldById.get(row.id) : undefined
-        if (o !== undefined && isExternalRow(o) && hasOwn(o, 'order')) {
+        if (o !== undefined && isExternalRow(o) && Object.hasOwn(o, 'order')) {
             return { ...row, order: o.order }
         }
         return row
@@ -152,7 +151,7 @@ function restoreServerFields({ r, ltdtOld, all = false }) {
         }
         let out = { ...row }
         SERVER_FIELDS.forEach((k) => {
-            if (hasOwn(o, k)) {
+            if (Object.hasOwn(o, k)) {
                 out[k] = o[k]
             }
             else {

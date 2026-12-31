@@ -1466,6 +1466,17 @@ describe('getUserRules - 權限樹組裝', function() {
             assert.strictEqual(rulesOf([{ name: 'P1', crules: '{oops' }], ['A']), 'A=n')
         })
 
+        it('UNIT-KP-008-名稱為空字串之規則同其他名稱合併: 同一權限內重複列且任一筆非 y → n(不因列序而異); 兩權限以 OR 聯集 → 任一為 y 即 y', function() {
+            for (let nm of ['', 'A']) {
+                for (let [a, b] of [['n', 'y'], ['y', 'n']]) {
+                    assert.strictEqual(rulesOf([pemiOf([{ name: nm, isActive: a }, { name: nm, isActive: b }])], [nm]), `${nm}=n`, `同一權限, ${a} 先於 ${b}`)
+                    let ps = [pemiOf([{ name: nm, isActive: a }], 'P1'), pemiOf([{ name: nm, isActive: b }], 'P2')]
+                    assert.strictEqual(rulesOf(ps, [nm], [g('G1', { P1: OR, P2: OR })]), `${nm}=y`, `OR 聯集, ${a} 先於 ${b}`)
+                    assert.strictEqual(rulesOf(ps, [nm], [g('G1', { P1: AND, P2: AND })]), `${nm}=n`, `AND 交集, ${a} 先於 ${b}`)
+                }
+            }
+        })
+
     })
 
 })

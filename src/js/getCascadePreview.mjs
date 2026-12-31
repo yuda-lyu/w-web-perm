@@ -40,7 +40,6 @@ let KIND = {
 let MAX_NAMES = 5
 
 
-let hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 let isStr = (v) => typeof v === 'string'
 
 
@@ -70,7 +69,7 @@ function joinList(items, $t, max = MAX_NAMES) {
 //名稱依 kind 取比對鍵('ref' 只認字串, 'rule' 取屬性鍵轉型, 同 rewriteRefs), 供名單只列「真的有人引用」者, 不列無人引用之改名／刪除
 let getHitKeys = (plan, field) => {
     let set = new Set()
-    let kind = hasOwn(REF_OF, plan.keyTable) ? REF_OF[plan.keyTable].kind : 'ref'
+    let kind = Object.hasOwn(REF_OF, plan.keyTable) ? REF_OF[plan.keyTable].kind : 'ref'
     plan.changes.forEach((c) => {
         if (!(c[field] > 0) || !isStr(c.before)) {
             return
@@ -113,7 +112,7 @@ let getHitKeys = (plan, field) => {
  */
 function getCascadePreview(plan, $t, kind) {
     let res = { confirmText: '', successText: '' }
-    if (!hasOwn(KIND, kind)) {
+    if (!Object.hasOwn(KIND, kind)) {
         return res
     }
     let cfg = KIND[kind]
@@ -163,7 +162,7 @@ function getCascadePreview(plan, $t, kind) {
  */
 function getSavePreview(p) {
     let kind = p ? p.kind : ''
-    if (!hasOwn(KIND, kind)) {
+    if (!Object.hasOwn(KIND, kind)) {
         return { plan: null, confirmText: '', successText: '' }
     }
     try {
