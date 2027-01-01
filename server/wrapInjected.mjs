@@ -70,7 +70,7 @@ function typeOf(v) {
 
 /**
  * 包裝注入函數: 回傳(同步或 Promise)原樣回傳; 同步拋錯或 reject 回 failValue, 並以 describeUpstream(err) 呼叫 onFail
- * 包裝後一律回 Promise(呼叫端既有之 ispm 判斷照常)
+ * 包裝後一律回 Promise(呼叫端之 isThenable 判斷照常)
  *
  * 檢查函數之處置(規則帳本 R-CHECK-01, ADR-054; 跨套件規格〈服務端之檢測原則〉D1):
  * - 只收 true(opt.onlyTrue): 恰為 true 才通過, false 為一般之否決; 其他值(含非布林之真值)一律否決, 並以 { reason: 'notBoolean', upstreamType } 呼叫 onFail(只記型別, 不記值)

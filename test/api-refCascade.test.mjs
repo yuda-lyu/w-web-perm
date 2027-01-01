@@ -884,6 +884,7 @@ describe('api-refCascade (引用連帶: 改名級聯＋刪除連帶清理, 真�
                 A.equal(res.msg, 'invalidRows', `${c.label} 外部應用只收固定鍵 invalidRows，實得: ${JSON.stringify(res.msg)}`)
                 A.deepEqual(await snap4(), s0, `${c.label} 被拒時四表須逐位元不變`)
                 let lines = await waitLines(mark, (l) => l.event === 'syncAndReplaceTabs-error' && l.reason === c.reason, `${c.label} reason`)
+                A.equal(lines.some((l) => l.event === 'api/syncAndReplaceTabs-success'), false, `${c.label} 被拒者不記成功`)
                 checkNoSecrets(lines, [SEC1.id, SEC1.name, SEC1.email, SEC2.id, SEC2.name, SEC2.email], `044 ${c.label}`)
             }
         })

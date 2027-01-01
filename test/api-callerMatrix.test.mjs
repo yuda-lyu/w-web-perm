@@ -1,10 +1,10 @@
 //呼叫者 × 入口 存取矩陣(perm-run01 本輪; 使用者 2026-10-24 定案之 token 權責; 真後端)。
 //規格: <主控專案>/dspec/w-web存取管控表.md 第二節(w-web-perm; AU＝使用者用途、AS＝系統服務用途)、dspec/使用者身分驗證原則.md 二之一; 規則帳本 R-APP-TOKEN-01(sgud/rule/rulebook_security_token.md)。
 //
-//定義: 系統管理者之判準為 perm 自身 users 表(isAdmin='y' 且 isActive='y'); 使用者用途之應用系統 token(AU)以所綁使用者之 perm 列判定(同其使用者 token); 系統服務用途(AS)須同時: 不在 perm users 表、
-//      部署方 getUserByToken 轉傳 isApp='y'、isAdmin='y'、且反查 id 以 'app:' 開頭('app:<金鑰主鍵>'; sso 拒收以 app: 開頭之使用者主鍵), 可用系統管理者之後端服務, 稽核欄記其 id; 不可用 /api/getPerm(無「本人」權限樹)。
-//等級有兩套判準(perm-run02, 主控裁示): svc＝後台登入檢查／資料通道／requireAdmin 用「系統服務用途」之嚴格認定(上述四條件); app＝應用系統路由(getPermUserInfor、syncAndReplaceTabs)用相容認定——
-//      在表者以 perm 列(有效且 isAdmin y), 不在表者只看反查 isAdmin='y'(不要求 isApp、不要求 app: 前綴; 舊版 sso 之應用系統身分即 isAdmin y, 升版不中斷)。
+//定義: 系統管理者之判準為 perm 自身 users 表(isAdmin='y' 且 isActive='y'); 使用者用途之應用系統 token(AU)以所綁使用者之 perm 列判定(同其使用者 token); 系統服務用途(AS)只看反查 id 以 'app:' 開頭('app:<金鑰主鍵>'; sso 與本套件皆拒收以 app: 開頭之使用者主鍵),
+//      種類先認定、不查 perm users 表(表中有無同 id／email／name 之列皆不影響, 逐格見 api-appIdentity); 部署方 getUserByToken 轉傳 isApp='y'、isAdmin='y' 者可用系統管理者之後端服務, 稽核欄記其 id; 不可用 /api/getPerm(無「本人」權限樹)。
+//等級有兩套判準(perm-run02, 主控裁示): svc＝後台登入檢查／資料通道用嚴格認定(系統服務用途須 isApp y 且 isAdmin y); app＝應用系統路由(getPermUserInfor、syncAndReplaceTabs)用相容認定——
+//      系統服務用途與不在表者只看反查 isAdmin='y'(不要求 isApp; 舊版 sso 之應用系統身分即 isAdmin y, 升版不中斷), 其餘在表者以 perm 列(有效且 isAdmin y)。
 //呼叫者軸: N 無 token、U 一般使用者、A 系統管理者、AUA 使用者用途綁系統管理者、AUM 使用者用途綁一般使用者、AS 系統服務用途;
 //          相容軸: NF isApp 未轉傳(AS 形狀, app: 前綴)、NFV 不在表之 sso 系統管理者自身使用者 token(未轉傳 isApp)、NFN 不在表且 isAdmin n 未轉傳 isApp、ASN AS 形狀但 isAdmin n、AUD 使用者用途綁停用之使用者、
 //          APP 虛擬應用系統(TOKEN_APP; isApp y、isAdmin y 但 id 非 app: 開頭)、AUX 使用者用途綁不在表之 sso 系統管理者(isApp y、isAdmin y、id 非 app: 開頭)。
@@ -17,7 +17,7 @@ import u8arr2obj from 'wsemi/src/u8arr2obj.mjs'
 import { assertPristineSeed } from './tools/baseSeed.mjs'
 import {
     startApi, apiBaseUrl, urlSync,
-    TOKEN_ADMIN, TOKEN_MEMBER, TOKEN_APP, TOKEN_AS, TOKEN_AS_N, TOKEN_NOFLAG, TOKEN_NOFLAG_N, TOKEN_SSO_ADMIN, TOKEN_AU_SSO, TOKEN_FLAG_N, TOKEN_FLAG_ODD, TOKEN_APP_DENY_N, TOKEN_EXT_ROW, TOKEN_AS_EMAIL, TOKEN_AS_EMAIL_ALT, TOKEN_AS_GHOST, TOKEN_GHOST_USER, TOKEN_AU_ADMIN, TOKEN_AU_MEMBER, TOKEN_AU_DISABLED, TOKEN_DENY, TOKEN_AS_DENY, TOKEN_AS_MUTATE, TOKEN_ALT_ADMIN, TOKEN_AU_DISABLED_ALT, TOKEN_BAD, TOKEN_PETER,
+    TOKEN_ADMIN, TOKEN_MEMBER, TOKEN_APP, TOKEN_AS, TOKEN_AS_N, TOKEN_NOFLAG, TOKEN_NOFLAG_N, TOKEN_SSO_ADMIN, TOKEN_AU_SSO, TOKEN_FLAG_N, TOKEN_FLAG_ODD, TOKEN_APP_DENY_N, TOKEN_EXT_ROW, TOKEN_AS_EMAIL, TOKEN_AS_EMAIL_ALT, TOKEN_AU_ADMIN, TOKEN_AU_MEMBER, TOKEN_AU_DISABLED, TOKEN_DENY, TOKEN_AS_DENY, TOKEN_AS_MUTATE, TOKEN_ALT_ADMIN, TOKEN_AU_DISABLED_ALT, TOKEN_BAD, TOKEN_PETER,
     callRpc, readTables, selectAllRows, purgeExternalRows, cleanExternalFixtures, markSrLog, readSrLogSince,
 } from './tools/api-setup.mjs'
 import { restartBackend, genTempSettings } from './tools/e2e-setup.mjs'
@@ -38,7 +38,7 @@ let snap4 = async () => JSON.stringify(await Promise.all(KTS.map(snapKt)))
 let sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 let userRow = (id, name, isAdmin, isActive, cgrups) => ({ id, order: 50, name, email: `${name}@example.com`, description: '', from: '', cgrups, isAdmin, isActive })
 
-//呼叫者: svc＝是否為「後端系統管理者服務」等級(後台登入檢查、資料通道各入口、requireAdmin; 系統服務用途須 isApp y＋isAdmin y＋id 以 app: 開頭＋不在表); app＝是否通過應用系統路由之等級(在表以 perm 列, 不在表只看 isAdmin y);
+//呼叫者: svc＝是否為「後端系統管理者服務」等級(後台登入檢查、資料通道各入口、requireAdmin; 系統服務用途〔id 以 app: 開頭〕須 isApp y＋isAdmin y); app＝是否通過應用系統路由之等級(在表以 perm 列, 不在表只看 isAdmin y);
 //        own＝可用 /api/getPerm 者其本人 id; aud＝其寫入之稽核欄 id(userId／userIdUpdate)
 const CALLERS = [
     { k: 'N', label: '無 token', token: '', svc: false, app: false, own: null, aud: null },
@@ -184,13 +184,13 @@ describe('api-callerMatrix (呼叫者 × 入口 存取矩陣, perm-run01 R-APP-T
                 }
                 stat.cells++
             }
-            //固定鍵(各拒絕原因): 無 token tokenNoPermission、一般使用者與 AU 綁一般使用者 userNotAdmin、isApp 未轉傳者與 AS 形狀非系統管理者、AU 綁停用者不在有效 perm 列 → cannotGetUserFromPerm／cannotGetUserEmail
+            //固定鍵(各拒絕原因): 無 token tokenNoPermission、一般使用者與 AU 綁一般使用者 userNotAdmin、系統服務用途而等級不足者(isApp 未轉傳、isAdmin n)userNotAdmin(不改走使用者流程)、AU 綁停用者 cannotGetUserFromPerm
             A.equal((await getJson(`/api/getUserByToken?token=`)).msg, 'tokenNoPermission')
             A.equal((await getJson(`/api/getUserByToken?token=${q(TOKEN_MEMBER)}`)).msg, 'userNotAdmin')
             A.equal((await getJson(`/api/getUserByToken?token=${q(TOKEN_AU_MEMBER)}`)).msg, 'userNotAdmin')
-            A.equal((await getJson(`/api/getUserByToken?token=${q(TOKEN_NOFLAG)}`)).msg, 'cannotGetUserFromPerm')
+            A.equal((await getJson(`/api/getUserByToken?token=${q(TOKEN_NOFLAG)}`)).msg, 'userNotAdmin')
             A.equal((await getJson(`/api/getUserByToken?token=${q(TOKEN_AU_DISABLED)}`)).msg, 'cannotGetUserFromPerm')
-            A.equal((await getJson(`/api/getUserByToken?token=${q(TOKEN_AS_N)}`)).msg, 'cannotGetUserEmail')
+            A.equal((await getJson(`/api/getUserByToken?token=${q(TOKEN_AS_N)}`)).msg, 'userNotAdmin')
             //perm-run02②: 不在表、isApp y、isAdmin y 但 id 非 app: 開頭(APP／AUX)與不在表 sso 系統管理者自身使用者 token(NFV)、不在表一般使用者(NFN)皆非系統服務用途 → 同為「perm 查無此使用者」
             for (let [k, tk] of [['APP', TOKEN_APP], ['AUX', TOKEN_AU_SSO], ['NFV', TOKEN_SSO_ADMIN], ['NFN', TOKEN_NOFLAG_N]]) {
                 A.equal((await getJson(`/api/getUserByToken?token=${q(tk)}`)).msg, 'cannotGetUserFromPerm', k)
@@ -520,7 +520,21 @@ describe('api-callerMatrix (呼叫者 × 入口 存取矩陣, perm-run01 R-APP-T
 
 
     // ===== [M] mappingBy 變體(外審 sol F01／F02／F03／F04) =====
-    describe('M mappingBy 變體(email／name): 呼叫者分類不隨對應鍵改變; 稽核 id 為 perm 內 id; 外部 id 與 perm 主鍵衝突之服務身分各入口一致被拒', function() {
+    describe('M mappingBy 變體(email／name): 呼叫者分類不隨對應鍵改變; 稽核 id 為 perm 內 id; 系統服務用途不受 users 表之列影響', function() {
+        //asPass: 系統服務用途 tk 於後台登入檢查、應用路由、資料通道(標頭、本體)各入口皆通過, 稽核欄記 aud
+        let asPass = async (tk, aud, gid) => {
+            let lg = await getJson(`/api/getUserByToken?token=${q(tk)}`)
+            A.equal(lg.state, 'success', JSON.stringify(lg).slice(0, 200))
+            A.equal(lg.msg.id, aud, '回系統服務用途之身分, 不回 perm 列')
+            A.equal((await getJson(`/api/getPermUserInfor?token=${q(tk)}&userId=id-for-peter`)).state, 'success', '應用路由')
+            A.equal((await callRpc('users.select', [], tk)).ok, true, '標頭: 連線閘')
+            let rows = (await rowsOf('grups')).concat([{ id: gid, order: 0, name: gid, description: '', from: '', cpemis: '{}' }])
+            let w = await callRpc('updateGrups', [rows], TOKEN_ADMIN, { sysToken: tk })
+            A.equal(w.ok, true, `本體: 執行身分 ${JSON.stringify(w).slice(0, 200)}`)
+            A.equal((await rowsOf('grups')).find((g) => g.id === gid).userId, aud, '稽核欄')
+            stat.cells += 5
+        }
+
         for (let mb of ['email', 'name']) {
             describe(`mappingBy=${mb}`, function() {
                 before(async function() {
@@ -547,32 +561,26 @@ describe('api-callerMatrix (呼叫者 × 入口 存取矩陣, perm-run01 R-APP-T
                     }
                 })
 
-                it(`MX-M2 [${mb}] 外部 id 與 perm 主鍵衝突之服務身分(users 另有 id 同為 app:key-sys 之一般使用者列): 各入口一致被拒, 零寫入  [外審 sol F03]`, async function() {
+                it(`MX-M2 [${mb}] 存檔新增主鍵同為服務身分 id(app:key-sys)之一般使用者列: 整批拒收、零寫入(R-APP-ID-01), 服務身分各入口照常通過; 庫內既有此類列者見 api-appIdentity AID-002`, async function() {
                     let users = [...(await rowsOf('users')), userRow('app:key-sys', 'collide', 'n', 'y', '{}')]
-                    A.equal((await callRpc('updateUsers', [users], TOKEN_ADMIN)).ok, true)
                     let s0 = await snap4()
-                    let r = await getJson(`/api/getUserByToken?token=${q(TOKEN_AS)}`)
-                    A.equal(r.state, 'error', JSON.stringify(r).slice(0, 200))
-                    A.equal((await getJson(`/api/getPermUserInfor?token=${q(TOKEN_AS)}&userId=id-for-peter`)).state, 'error')
-                    A.equal((await callRpc('users.select', [], TOKEN_AS)).ok, false, '標頭: 連線閘')
-                    let rows = (await rowsOf('grups')).concat([{ id: 'id-mx-m2', order: 0, name: 'mx-m2', description: '', from: '', cpemis: '{}' }])
-                    let w = await callRpc('updateGrups', [rows], TOKEN_ADMIN, { sysToken: TOKEN_AS })
-                    A.equal(w.ok, false, '本體: 執行身分')
+                    let r = await callRpc('updateUsers', [users], TOKEN_ADMIN)
+                    A.equal(r.ok, false)
+                    A.equal(r.msg, 'saveRowFieldInvalid')
                     A.equal(await snap4(), s0, '零寫入')
-                    stat.cells += 5
+                    await asPass(TOKEN_AS, 'app:key-sys', 'id-mx-m2')
+                    stat.cells += 1
                 })
 
-                it(`MX-M5 [${mb}] 主鍵同為服務身分 id 之**停用系統管理者**列(外審 sol F1: 嚴格系統服務形狀×停用列): 在表以列為準, 各入口一致被拒(不得因停用而落入系統服務用途), 零寫入`, async function() {
+                it(`MX-M5 [${mb}] 存檔新增主鍵同為服務身分 id(app:key-sys)之停用系統管理者列: 整批拒收、零寫入(R-APP-ID-01), 服務身分各入口照常通過; 庫內既有此類列者見 api-appIdentity AID-002`, async function() {
                     let users = [...(await rowsOf('users')), userRow('app:key-sys', 'collide', 'y', 'n', '{}')]
-                    A.equal((await callRpc('updateUsers', [users], TOKEN_ADMIN)).ok, true)
                     let s0 = await snap4()
-                    A.equal((await getJson(`/api/getUserByToken?token=${q(TOKEN_AS)}`)).state, 'error')
-                    A.equal((await getJson(`/api/getPermUserInfor?token=${q(TOKEN_AS)}&userId=id-for-peter`)).state, 'error')
-                    A.equal((await callRpc('users.select', [], TOKEN_AS)).ok, false, '標頭: 連線閘')
-                    let rows = (await rowsOf('grups')).concat([{ id: 'id-mx-m5', order: 0, name: 'mx-m5', description: '', from: '', cpemis: '{}' }])
-                    A.equal((await callRpc('updateGrups', [rows], TOKEN_ADMIN, { sysToken: TOKEN_AS })).ok, false, '本體: 執行身分')
+                    let r = await callRpc('updateUsers', [users], TOKEN_ADMIN)
+                    A.equal(r.ok, false)
+                    A.equal(r.msg, 'saveRowFieldInvalid')
                     A.equal(await snap4(), s0, '零寫入')
-                    stat.cells += 5
+                    await asPass(TOKEN_AS, 'app:key-sys', 'id-mx-m5')
+                    stat.cells += 1
                 })
             })
         }
@@ -604,42 +612,10 @@ describe('api-callerMatrix (呼叫者 × 入口 存取矩陣, perm-run01 R-APP-T
                 stat.cells += 4
             })
 
-            it('MX-M6 [外審 sol F3] 近期系統服務用途登錄不得被「經 perm 列通過驗證、其後該列於 requireAdmin 讀取前被刪」之請求沿用: AS(app:key-ghost)先登錄 → perm 建立主鍵同為 app:key-ghost 之系統管理者列(email 對應) → 一般 sso 系統管理者經該列通過身分驗證(部署方驗證等待約 2 秒) → 等待期間該列被刪 → 寫入函數須 userNotAdmin、零寫入', async function() {
-                this.timeout(120000)
-                A.equal((await callRpc('getWebInfor', [], TOKEN_AS_GHOST)).ok, true, '前置: AS 通過並登錄近期 id')
-                let users = [...(await rowsOf('users')), { ...userRow('app:key-ghost', 'ghost', 'y', 'y', '{}'), email: 'ghost@example.com' }]
-                A.equal((await callRpc('updateUsers', [users], TOKEN_ADMIN)).ok, true, '前置: 建立主鍵同為服務 id 之系統管理者列')
-                let rows = (await rowsOf('grups')).concat([{ id: 'id-mx-m6', order: 0, name: 'mx-m6', description: '', from: '', cpemis: '{}' }])
-                let mark = await markSrLog()
-                let pending = callRpc('updateGrups', [rows], TOKEN_ADMIN, { sysToken: TOKEN_GHOST_USER })
-                await sleep(1200) //身分驗證已過 perm 列、停在部署方 verifyClientUser 之等待中(srv.mjs 對 app:key-ghost 列等待約 4 秒; 1.2 秒起算給慢速環境留裕度, 刪列呼叫本身約 0.1～0.3 秒)
-                let del = await callRpc('updateUsers', [(await rowsOf('users')).filter((u) => u.id !== 'app:key-ghost')], TOKEN_ADMIN)
-                A.equal(del.ok, true, '等待期間刪列: ' + JSON.stringify(del).slice(0, 200))
-                let w = await pending
-                A.equal(w.ok, false, `寫入函數須被拒: ${JSON.stringify(w).slice(0, 300)}`)
-                A.equal(w.msg, 'userNotAdmin')
-                //拒絕須來自 requireAdmin(身分驗證已過列、其後列消失), 而非身分驗證階段即查無列(那會是 cannotGetUserFromPerm)
-                await waitLines(mark, (l) => l.event === 'requireAdmin-error' && l.userId === 'app:key-ghost' && l.funcName === 'updateGrups', '拒絕應記 requireAdmin-error')
-                A.ok(!(await rowsOf('grups')).some((g) => g.id === 'id-mx-m6'), '零寫入')
-                stat.cells += 5
-            })
-
-            it('MX-M7 [mappingBy=email; 外審 sol 增量輪 G4] 嚴格系統服務形狀(app:key-email-alt、isApp y、isAdmin y)、外部 id 與列主鍵不同, 只靠 email／name 對應鍵命中 perm 停用列 → 在表, 以列為準: 後台登入、資料通道(標頭／本體)、兩條應用路由皆拒(不得因嚴格形狀而略過對應鍵查找), 零寫入', async function() {
+            it('MX-M7 [mappingBy=email; 外審 sol 增量輪 G4] 系統服務用途(app:key-email-alt)之 email／name 與 perm 停用列相同(主鍵不同): 不查表, 各入口照常通過', async function() {
                 let users = [...(await rowsOf('users')), userRow('id-key-email2', 'key-email2', 'y', 'n', '{}')] //email＝key-email2@example.com, name＝key-email2, 主鍵 id-key-email2 ≠ app:key-email-alt
                 A.equal((await callRpc('updateUsers', [users], TOKEN_ADMIN)).ok, true)
-                let s0 = await snap4()
-                A.equal((await getJson(`/api/getUserByToken?token=${q(TOKEN_AS_EMAIL_ALT)}`)).msg, 'cannotGetUserFromPerm')
-                A.equal((await getJson(`/api/getPermUserInfor?token=${q(TOKEN_AS_EMAIL_ALT)}&userId=id-for-peter`)).msg, 'cannotGetUserFromPerm')
-                let url = urlSync.replace('{keyTable}', 'grups').replace('{token}', q(TOKEN_AS_EMAIL_ALT))
-                let res = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify({ from: F_SYNC, rows: [{ srcKey: 'sk-m7', order: 0, name: 'n-m7', description: 'x', cpemis: '{}' }] }) })).json()
-                A.equal(res.msg, 'cannotGetUserFromPerm')
-                let h = await callRpc('users.select', [], TOKEN_AS_EMAIL_ALT)
-                A.equal(h.ok, false)
-                A.equal(h.msg, 'permission denied')
-                let rows = (await rowsOf('grups')).concat([{ id: 'id-mx-m7', order: 0, name: 'mx-m7', description: '', from: '', cpemis: '{}' }])
-                A.equal((await callRpc('updateGrups', [rows], TOKEN_ADMIN, { sysToken: TOKEN_AS_EMAIL_ALT })).ok, false, '本體: 執行身分')
-                A.equal(await snap4(), s0, '零寫入')
-                stat.cells += 7
+                await asPass(TOKEN_AS_EMAIL_ALT, 'app:key-email-alt', 'id-mx-m7')
             })
 
             it('MX-M4 使用者用途綁定之使用者在 perm 表但停用、外部 id(sso-appdis-9)與 perm 主鍵不同(只能靠對應鍵 email 找到該列): 不得因「停用視同查無」落入系統服務用途; 啟用後以該列為準  [P-2 核心: 在表含停用]', async function() {
@@ -845,30 +821,34 @@ describe('api-callerMatrix (呼叫者 × 入口 存取矩陣, perm-run01 R-APP-T
             stat.cells += 6
         })
 
-        it('MX-R5 [外審 sol F1] 嚴格系統服務形狀(AS: app:key-sys、isApp y、isAdmin y)而 perm 有主鍵同為其 id 之停用列 → 在表, 不落入系統服務用途: 後台登入、資料通道(標頭／本體)、應用路由皆拒(固定語系鍵)、零寫入', async function() {
-            //人造帶 email 之嚴格形狀(TOKEN_AS_EMAIL: app:key-email、isApp y、isAdmin y), perm 有主鍵同為其 id 之停用系統管理者列
-            let setRow = async (patch) => setUsers((us) => us.map((u) => (u.id === 'app:key-email' ? { ...u, ...patch } : u)))
-            await setUsers((us) => [...us, { ...userRow('app:key-email', 'key-email', 'y', 'n', '{}'), email: 'key-email@example.com' }])
-            let s0 = await snap4()
-            A.equal((await getJson(`/api/getUserByToken?token=${q(TOKEN_AS_EMAIL)}`)).msg, 'cannotGetUserFromPerm')
-            A.equal((await getJson(`/api/getPermUserInfor?token=${q(TOKEN_AS_EMAIL)}&userId=id-for-peter`)).msg, 'cannotGetUserFromPerm')
-            A.equal((await syncRow(TOKEN_AS_EMAIL, 'sk-r5')).msg, 'cannotGetUserFromPerm')
-            let h = await callRpc('getWebInfor', [], TOKEN_AS_EMAIL)
-            A.equal(h.ok, false)
-            A.equal(h.msg, 'permission denied')
-            let b = await callRpc('getWebInfor', [], TOKEN_ADMIN, { sysToken: TOKEN_AS_EMAIL })
-            A.equal(b.ok, false)
-            A.ok(KEYS.has(b.msg), `本體: 執行身分拒絕鍵 ${b.msg}`)
-            A.equal(await snap4(), s0, '零寫入')
-            //啟用且為系統管理者: 以列通過(回 perm 列, 不經 verifyAppUser 之系統服務用途); 降為一般使用者: 依列拒
-            await setRow({ isActive: 'y' })
-            let ok = await getJson(`/api/getUserByToken?token=${q(TOKEN_AS_EMAIL)}`)
-            A.equal(ok.state, 'success', JSON.stringify(ok).slice(0, 200))
-            A.equal((await callRpc('getWebInfor', [], TOKEN_AS_EMAIL)).ok, true, '啟用且為系統管理者後以列通過')
-            await setRow({ isAdmin: 'n' })
-            A.equal((await getJson(`/api/getUserByToken?token=${q(TOKEN_AS_EMAIL)}`)).msg, 'userNotAdmin')
-            A.equal((await getJson(`/api/getPermUserInfor?token=${q(TOKEN_AS_EMAIL)}&userId=id-for-peter`)).msg, 'userNotAdmin', '在表以列為準, 反查之 isAdmin y 不採信')
-            stat.cells += 11
+        it('MX-R5 [外審 sol F1] 系統服務用途(app:key-email)之 email、name 與 perm 之列相同: 該列為停用、系統管理者、一般使用者時, 後台登入、資料通道(標頭／本體)、應用路由之結果皆與無該列時相同(不查表)', async function() {
+            let probe = async () => {
+                let lg = await getJson(`/api/getUserByToken?token=${q(TOKEN_AS_EMAIL)}`)
+                let p = await getJson(`/api/getPermUserInfor?token=${q(TOKEN_AS_EMAIL)}&userId=id-for-peter`)
+                let sy = await syncRow(TOKEN_AS_EMAIL, 'sk-r5')
+                let w = (await rowsOf('grups')).find((g) => g.from === F_SYNC && g.srcKey === 'sk-r5')
+                await cleanExternalFixtures({ kts: ['grups'], froms: [F_SYNC] })
+                let h = await callRpc('getWebInfor', [], TOKEN_AS_EMAIL)
+                let b = await callRpc('getWebInfor', [], TOKEN_ADMIN, { sysToken: TOKEN_AS_EMAIL })
+                let own = await getJson(`/api/getPerm?token=${q(TOKEN_AS_EMAIL)}`)
+                return { lg, p: [p.state, p.msg.user.id], sync: [sy.state, w.userId], h: h.ok, b: b.ok, own }
+            }
+            let want = {
+                lg: { state: 'success', msg: { id: 'app:key-email', name: 'key-email', email: 'key-email@example.com', isAdmin: 'y', isApp: 'y' } },
+                p: ['success', 'id-for-peter'],
+                sync: ['success', 'app:key-email'],
+                h: true,
+                b: true,
+                own: { state: 'error', msg: 'cannotGetUserFromPerm' }, //無「本人」權限樹
+            }
+            A.deepEqual(await probe(), want, '無該列')
+            await setUsers((us) => [...us, { ...userRow('id-key-email', 'key-email', 'y', 'n', '{}'), email: 'key-email@example.com' }])
+            A.deepEqual(await probe(), want, '停用之系統管理者列')
+            for (let patch of [{ isActive: 'y' }, { isAdmin: 'n' }]) {
+                await setUsers((us) => us.map((u) => (u.id === 'id-key-email' ? { ...u, ...patch } : u)))
+                A.deepEqual(await probe(), want, JSON.stringify(patch))
+            }
+            stat.cells += 24
         })
 
         it('MX-R6 [外審 sol F1] 不在表且 isAdmin n、而 verifyAppUser 因非角色因素否決 → 兩條應用系統路由皆先回 userNoPermission(部署方否決先於等級不足 userNotAdmin), 零寫入; 對照: 同為不在表之 isAdmin n 但未被否決(NFN)回 userNotAdmin', async function() {

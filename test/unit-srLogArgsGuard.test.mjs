@@ -35,14 +35,14 @@ const EXCEPTIONS = [
 
 //各檔之站點數(AST 計; 與另一種計法相符, 見 SG-002); 其餘檔 0
 const SITES = {
-    'server/WWebPerm.mjs': 58,
+    'server/WWebPerm.mjs': 61,
     'server/cascadeWrite.mjs': 3,
     'server/dataChannel.mjs': 2,
     'server/procCore.mjs': 25,
     'server/procStaInfor.mjs': 1,
     'server/routeResult.mjs': 1,
     'server/staLogs/staLogsCore.mjs': 2,
-    'server/syncCore.mjs': 27,
+    'server/syncCore.mjs': 28,
 }
 
 
@@ -252,7 +252,7 @@ describe('srLog 寫入站點之引數守門 (D6, R-LOG-03)', function() {
         }
 
         //詞彙: 站點可用之全部鍵名(新增鍵名須同步本表與規則帳本 R-LOG-03, 並逐一確認其值經處置; row 為列號整數、field 為欄位名、holder 為固定表名)
-        const VOCAB = ['apiType', 'count', 'err', 'errRestore', 'event', 'field', 'from', 'froms', 'funcName', 'holder', 'ip', 'key', 'keyTable', 'mappingBy', 'methodName', 'msg', 'n', 'nAdd', 'nDel', 'nDelHolders', 'nDelName', 'nExternal', 'nHolders', 'nMigrate', 'nRename', 'nRenameHolders', 'nUpdate', 'name', 'ok', 'origin', 'pickKeysOnly', 'reason', 'referer', 'row', 'step', 'tableName', 'userId']
+        const VOCAB = ['apiType', 'count', 'err', 'errRestore', 'event', 'field', 'from', 'froms', 'funcName', 'holder', 'ip', 'key', 'keyTable', 'mappingBy', 'methodName', 'msg', 'n', 'nAdd', 'nDel', 'nDelHolders', 'nDelName', 'nExternal', 'nHolders', 'nMigrate', 'nRename', 'nRenameHolders', 'nUpdate', 'name', 'ok', 'origin', 'pickKeysOnly', 'reason', 'referer', 'row', 'stage', 'step', 'tableName', 'userId'] //stage 為固定字串 'locked'(R-ADMIN-RECHECK-01)
         //禁用鍵: 個資、密碼之鍵名與資料列(整列或值)之鍵名(使用者主鍵一律以 userId 命名, 資料列主鍵與權杖主鍵不寫; 與 w-web-sso 之差異: 不含 row——本套件 row 為列號, 見檔頭)
         const FORBIDDEN = ['id', 'email', 'mail', 'password', 'passwd', 'pwd', 'newPassword', 'oldPassword', 'phone', 'tel', 'mobile', 'userName', 'fullName', 'displayName', 'content', 'data', 'rows', 'detail', 'message', 'stack', 'value', 'raw', 'rawRestore']
         //鍵名 name 只許出現在 staLogs 之略過警告(其值為 log 檔案名稱, 見 SG-002 之具名例外)
@@ -271,7 +271,7 @@ describe('srLog 寫入站點之引數守門 (D6, R-LOG-03)', function() {
             'server/dataChannel.mjs|operOrm-error': ['err', 'methodName', 'msg', 'tableName', 'userId'],
             'server/WWebPerm.mjs|verifyConn': ['apiType', 'ip', 'ok', 'origin', 'referer'],
             'server/WWebPerm.mjs|verifyConn-error': ['apiType', 'ip', 'msg', 'ok', 'origin', 'referer'],
-            'server/WWebPerm.mjs|getTokenUser-error': ['count', 'mappingBy', 'msg'],
+            'server/WWebPerm.mjs|getTokenUser-error': ['count', 'mappingBy', 'msg', 'reason'],
             'server/WWebPerm.mjs|api/getPermUserInfor-error': ['count', 'mappingBy', 'msg'],
             'server/WWebPerm.mjs|getGenUserAndRulesByUserId-error': ['msg', 'userId'],
             'server/WWebPerm.mjs|api/syncAndReplaceTabs-error': ['keyTable', 'msg'],

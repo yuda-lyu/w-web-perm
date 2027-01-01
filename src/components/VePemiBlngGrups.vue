@@ -213,6 +213,7 @@ import genPm from 'wsemi/src/genPm.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import replace from 'wsemi/src/replace.mjs'
 import eachOwn from '../js/eachOwn.mjs'
 import getOwn from '../js/getOwn.mjs'
 import getDiagShape from 'wsemi/src/getDiagShape.mjs'
@@ -441,7 +442,7 @@ export default {
 
         },
 
-        genOpt: function() {
+        genOpt: function({ isTableGiven = false } = {}) {
             // console.log('methods genOpt')
 
             let vo = this
@@ -451,7 +452,7 @@ export default {
 
             //opt
             let opt = null
-            if (size(vo.items) > 0) {
+            if (size(vo.items) > 0 || isTableGiven) { //開框中重建而表格已有設定者, 資料變為 0 列時須給空列: 給 null 時表格不更新, 舊列殘留於畫面
 
                 //ks, 本列自己可改的(是否使用)在左, 由其他權限帶來的(所屬權限名稱)在右; 合併模式併入 pemisNames 欄之本項 chip(RelationChips), 不再獨立成欄
                 let ks = [
@@ -1087,7 +1088,7 @@ export default {
             vo.rowStates = rowStates
             vo.isModified = false
             vo.staleNotice = false
-            vo.genOpt()
+            vo.genOpt({ isTableGiven: vo.opt !== null })
             vo.$nextTick(() => {
                 vo.bindEditing()
             })
@@ -1197,7 +1198,7 @@ export default {
                 let isSubjectOk = () => checkSubject({ subject, rows: vo.pemis }) === 'ok'
                 let rejectSubject = async () => {
                     vo.$ui.updateLoading(false)
-                    await vo.$dg.showCheckYes(vo.$t('relSubjectChangedPemi').split('{name}').join(get(subject, 'name', '')))
+                    await vo.$dg.showCheckYes(replace(vo.$t('relSubjectChangedPemi'), '{name}', String(get(subject, 'name', ''))))
                     return false
                 }
                 if (!isSubjectOk()) {

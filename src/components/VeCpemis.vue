@@ -190,6 +190,7 @@ import cloneDeep from 'lodash-es/cloneDeep.js'
 import genPm from 'wsemi/src/genPm.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import isstr from 'wsemi/src/isstr.mjs'
 import getOwn from '../js/getOwn.mjs'
 import getDiagShape from 'wsemi/src/getDiagShape.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
@@ -503,8 +504,8 @@ export default {
             //filter
             each(vo.itemsCheck, (v) => {
                 // console.log('v', v)
-                let name = get(v, 'data.name', '')
-                if (!isestr(name)) {
+                let name = get(v, 'data.name', null)
+                if (!isstr(name)) { //空字串為合法名稱(R-PRINCIPLE-00 f 照原樣保留), 可刪除
                     console.log(`invalid name`)
                     return true //跳出換下一個
                 }

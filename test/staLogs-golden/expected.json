@@ -2129,64 +2129,57 @@
   "table": [
     {
       "event": "api/getPerm-success",
-      "last1Day": 65,
-      "last8Hour": 23,
-      "last4Hour": 11,
+      "last1Day": 64,
+      "last8Hour": 22,
+      "last4Hour": 10,
       "last1Hour": 4
     },
     {
       "event": "kpfun-getUsersList",
       "last1Day": 50,
-      "last8Hour": 16,
-      "last4Hour": 9,
-      "last1Hour": 3
+      "last8Hour": 15,
+      "last4Hour": 7,
+      "last1Hour": 2
     },
     {
       "event": "updateTargets-success",
-      "last1Day": 47,
-      "last8Hour": 13,
-      "last4Hour": 9,
+      "last1Day": 45,
+      "last8Hour": 12,
+      "last4Hour": 7,
       "last1Hour": 4
     },
     {
       "event": "api/syncAndReplaceTabs-success",
-      "last1Day": 43,
-      "last8Hour": 21,
+      "last1Day": 41,
+      "last8Hour": 18,
+      "last4Hour": 9,
+      "last1Hour": 0
+    },
+    {
+      "event": "verifyConn",
+      "last1Day": 38,
+      "last8Hour": 10,
+      "last4Hour": 4,
+      "last1Hour": 3
+    },
+    {
+      "event": "checkUser-error",
+      "last1Day": 35,
+      "last8Hour": 12,
+      "last4Hour": 5,
+      "last1Hour": 4
+    },
+    {
+      "event": "getWebInfor-success",
+      "last1Day": 32,
+      "last8Hour": 12,
       "last4Hour": 9,
       "last1Hour": 3
     },
     {
-      "event": "verifyConn",
-      "last1Day": 40,
-      "last8Hour": 11,
-      "last4Hour": 6,
-      "last1Hour": 3
-    },
-    {
-      "event": "getWebInfor-success",
-      "last1Day": 37,
-      "last8Hour": 15,
-      "last4Hour": 10,
-      "last1Hour": 6
-    },
-    {
-      "event": "checkUser-error",
-      "last1Day": 36,
-      "last8Hour": 14,
-      "last4Hour": 10,
-      "last1Hour": 4
-    },
-    {
-      "event": "win-24h",
-      "last1Day": 3,
-      "last8Hour": 0,
-      "last4Hour": 0,
-      "last1Hour": 0
-    },
-    {
       "event": "win-8h",
       "last1Day": 3,
-      "last8Hour": 3,
+      "last8Hour": 1,
       "last4Hour": 0,
       "last1Hour": 0
     },
@@ -2194,7 +2187,7 @@
       "event": "win-4h",
       "last1Day": 3,
       "last8Hour": 3,
-      "last4Hour": 3,
+      "last4Hour": 1,
       "last1Hour": 0
     },
     {
@@ -2202,7 +2195,14 @@
       "last1Day": 3,
       "last8Hour": 3,
       "last4Hour": 3,
-      "last1Hour": 3
+      "last1Hour": 1
+    },
+    {
+      "event": "win-24h",
+      "last1Day": 1,
+      "last8Hour": 0,
+      "last4Hour": 0,
+      "last1Hour": 0
     },
     {
       "event": "future-30m",
@@ -2216,7 +2216,7 @@
       "last1Day": 1,
       "last8Hour": 1,
       "last4Hour": 1,
-      "last1Hour": 1
+      "last1Hour": 0
     }
   ]
 }

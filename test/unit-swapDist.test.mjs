@@ -89,7 +89,7 @@ describe('unit-swapDist (暫時覆蓋 dist/ 與還原)', function() {
         assert.ok(n >= 18, `掃描到之 before 數 ${n}`)
         let setup = fs.readFileSync(path.join(fdTest, 'tools', 'e2e-setup.mjs'), 'utf8')
         assert.ok(setup.includes('pkgLaunchBrowser({ installTimeout: INSTALL_BUDGET_MS })'))
-        assert.ok(/export async function startServersOnce[\s\S]*?warnDistStale\(\{ projRoot, srcDirs: \['src'\], distDir: 'dist' \}\)[\s\S]*?services\.startServersOnce/.test(setup))
+        assert.ok(/export async function startServersOnce[\s\S]*?warnDistStale\(\{ projRoot, srcDirs: \['src', 'public'\], distDir: 'dist', ignore: \[\/\^dist\\\/index\\\.\(html\|tmp\)\$\/\] \}\)[\s\S]*?services\.startServersOnce/.test(setup))
     })
 
 })

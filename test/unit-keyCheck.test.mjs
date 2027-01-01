@@ -418,8 +418,9 @@ describe('unit-keyCheck (名稱唯一與對應鍵檢查之純函數, F-02／F-14
             let upd = readCode('server/procCore.mjs')
             let kc = readCode('server/keyCheck.mjs')
             assert.strict.equal((sync.match(/withTabLocks\(lockTabs,\s*\[keyTable\]/g) || []).length, 1, 'syncCore.mjs 之 syncAndReplaceTabs 須恰一處以 withTabLocks(lockTabs, [keyTable], …) 取本表鎖(引用端另取鎖〔[holder]〕以 held=[keyTable] 守階層)')
-            assert.strict.ok(/withTabLocks\(lockTabs,\s*\[holder\][\s\S]{0,4000}?\},\s*\[keyTable\]\)/.test(sync), '有改名或刪除時再取引用端表之鎖, 須帶 held=[keyTable] 令階層守門生效(R-WRITE-LOCK-02)')
-            assert.strict.equal((sync.match(/withTabLocks\(/g) || []).length, 2, 'syncCore.mjs 取鎖站點只有兩處(本表鎖＋引用端鎖), 皆經 keyCheck.withTabLocks 依階層')
+            assert.strict.equal((sync.match(/withTabLocks\(/g) || []).length, 1, 'syncCore.mjs 直接取鎖之站點只有本表鎖一處')
+            assert.strict.equal((sync.match(/withWriteLock\(lockTabs, \{ keyTable, holder(?:: null)?, recheck \}/g) || []).length, 2, '寫入前之引用端表鎖與 users 表鎖經 keyCheck.withWriteLock(有、無引用連帶各一處), 並交給再驗函數')
+            assert.strict.ok(/async function withWriteLock\([\s\S]{0,800}?withTabLocks\(lockTabs, ts, async \(\) => \{[\s\S]{0,300}?\},\s*\[keyTable\]\)/.test(kc), 'withWriteLock 取鎖須帶 held=[keyTable] 令階層守門生效(R-WRITE-LOCK-02)')
             assert.strict.ok(/guardWrite\(\{\s*tables:\s*\[keyTable\]/.test(upd), 'updateTabItems 須以 guardWrite({ tables: [keyTable], … }) 取本表鎖')
             //syncCore 之 lockTabs 來源為建構參數(WWebPerm 傳入), 不自建、不自取 wp
             assert.strict.ok(/function syncCore\(\{[^}]*\blockTabs\b[^}]*\}\)/.test(sync), 'syncCore() 須以參數收 lockTabs(不自建)')

@@ -339,7 +339,7 @@ describe('unit-draftSync (清單頁草稿對推播之處置, R-PRINCIPLE-00 原�
                 let codeOnly = src.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
                 assert.strict.equal(codeOnly.split('makeBaseline(').length - 1, 2, '基準只在 show() 與 rebuildDialog 計算')
                 let rb = methodBody(src, 'rebuildDialog')
-                assert.strict.ok(rb.includes(`makeBaseline(`) && rb.includes('vo.$ui.markDataReload(vo)') && rb.includes('vo.genOpt()'), 'rebuildDialog 重建基準／items／opt, 並標記程式端重載(rowsChange 不視為使用者編輯)')
+                assert.strict.ok(rb.includes(`makeBaseline(`) && rb.includes('vo.$ui.markDataReload(vo)') && rb.includes('vo.genOpt({ isTableGiven: vo.opt !== null })'), 'rebuildDialog 重建基準／items／opt, 並標記程式端重載(rowsChange 不視為使用者編輯)')
                 assert.strict.ok(src.includes('vo.firstLoading || vo.firstSetting || vo.systemProcing'), 'rowsChange 守門含 systemProcing')
             })
 

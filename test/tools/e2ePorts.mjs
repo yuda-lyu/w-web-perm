@@ -17,7 +17,7 @@ import { reserveE2ePorts } from './e2eLib.mjs'
 export const BACKEND_PORT = 11006
 //perm e2e 用獨立的 8090（避開常駐於 8080 的其他專案 dev server），以 --port 顯式指定確保確定性
 export const FRONTEND_PORT = 8090
-//api-／unit- 測試寫死之監聽埠: 8549(wwebpermInitChild)、8561(api-ormDiag)、8562(unit-ormDiag)、8563(api-srlog-noleak)、8564／8565(api-consoleNoValues)、8576(api-accessRoute、api-editModeSave)、8577(api-optRead)
+//api-／unit- 測試寫死之監聽埠: 8549(wwebpermInitChild)、8561(api-ormDiag)、8562(unit-ormDiag)、8563(api-srlog-noleak)、8564／8565(api-consoleNoValues)、8576(api-accessRoute、api-editModeSave、api-appIdentity、api-adminRecheck、api-injectReturn)、8577(api-optRead)
 export const OTHER_TEST_PORTS = [8549, 8561, 8562, 8563, 8564, 8565, 8576, 8577]
 
 export const reservation = reserveE2ePorts([BACKEND_PORT, FRONTEND_PORT], { avoid: OTHER_TEST_PORTS })

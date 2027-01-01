@@ -2482,33 +2482,37 @@ describe('unit-procCore-refCascade (引用連帶: 改名級聯與刪除連帶清
                 })
             }
 
-            it('RW-551a server/procCore.mjs: 本表鎖只經 guardWrite({ tables: [keyTable], … }) 一處; 引用端表鎖 withTabLocks( 恰一處且帶 held 參數 [keyTable](階層守門, 防巢狀同鍵／反向)', function() {
+            it('RW-551a server/procCore.mjs: 本表鎖只經 guardWrite({ tables: [keyTable], … }) 一處; 引用端表鎖與 users 表鎖(再驗操作者)同經 withTabLocks( 一處且帶 held 參數 [keyTable](階層守門, 防巢狀同鍵／反向)', function() {
                 let code = readCode('server/procCore.mjs')
                 assert.strict.equal((code.match(/\bguardWrite\(\{/g) || []).length, 1, 'guardWrite({ 呼叫恰一處')
                 assert.strict.ok(/guardWrite\(\{\s*tables:\s*\[keyTable\]/.test(code), '本表鎖 guardWrite({ tables: [keyTable], … })')
                 //perm-run02 範圍一: 另有一處外層被引用表鎖 withTabLocks(lockTabs, [refTarget.table], …)(僅帶 subject／refs 時; 被引用者階層低於本表, 先取; R-REF-IDENTITY-01), 其餘仍只有引用端表鎖一處
                 let calls = withTabLocksCalls(code)
-                assert.strict.equal(calls.length, 2, 'procCore.mjs 之 withTabLocks( 呼叫數(被引用表鎖 1 + 引用端表鎖 1)')
+                assert.strict.equal(calls.length, 1, 'procCore.mjs 之 withTabLocks( 呼叫數(被引用表鎖 1; 寫入前之引用端與 users 表鎖由 keyCheck.withWriteLock 取得)')
                 let outerRef = calls.filter((a) => /^\s*lockTabs,\s*\[refTarget\.table\]\s*,/.test(a))
-                let holders = calls.filter((a) => /^\s*lockTabs,\s*\[holder\]\s*,/.test(a))
+                let codeKey = sourceLines(path.join(projRoot, 'server/keyCheck.mjs'), 'code').map((l) => l.text).join('\n')
+                let holders = withTabLocksCalls(codeKey).filter((a) => /^\s*lockTabs,\s*ts\s*,/.test(a))
                 assert.strict.equal(outerRef.length, 1, '外層取被引用表鎖 withTabLocks(lockTabs, [refTarget.table], …)')
-                assert.strict.equal(holders.length, 1, '內層取引用端表鎖 withTabLocks(lockTabs, [holder], …)')
+                assert.strict.equal(holders.length, 1, '內層取引用端表鎖與 users 表鎖 withTabLocks(lockTabs, ts, …)')
+                assert.strict.ok(/let ts = \[\.\.\.\(holder !== null \? \[holder\] : \[\]\), \.\.\.\(needUsers \? \['users'\] : \[\]\)\]/.test(codeKey), 'ts 只含引用端與 users')
                 assert.strict.ok(!/,\s*\[keyTable\]\s*$/.test(outerRef[0]), '外層被引用表鎖不帶 held(最外層)')
                 assert.strict.ok(/,\s*\[keyTable\]\s*$/.test(holders[0]), '內層須帶 held 參數 [keyTable]')
                 //引用端鎖在 guardWrite 的 write 回呼內(先持本表鎖才取引用端鎖)
-                assert.strict.ok(code.indexOf('guardWrite({') < code.indexOf('withTabLocks(lockTabs, [holder]'), '引用端鎖須在 guardWrite 之後(write 回呼內)')
+                let iWrite = code.indexOf('write: async (ltdtOld)')
+                let iInners = [...code.matchAll(/await withWriteLock\(lockTabs, \{ keyTable, (holder|holder: null), recheck \}, /g)].map((m) => m.index)
+                assert.strict.equal(iInners.length, 2, 'withWriteLock 呼叫恰兩處(有、無引用連帶)')
+                assert.strict.ok(iWrite > code.indexOf('guardWrite({') && iInners.every((i) => i > iWrite), '引用端鎖須在 guardWrite 之後(write 回呼內)')
             })
 
-            it('RW-551b server/syncCore.mjs(外部匯入; perm-run03 自 WWebPerm.mjs 搬出): 全部 withTabLocks( 呼叫恰兩處——先取本表 [keyTable], 內層取引用端表 [holder] 時帶 held 參數 [keyTable](階層守門, 防巢狀同鍵／反向); WWebPerm.mjs 自身不取鎖(0 處)', function() {
+            it('RW-551b server/syncCore.mjs(外部匯入; perm-run03 自 WWebPerm.mjs 搬出): 先以 withTabLocks 取本表 [keyTable], 寫入前之引用端與 users 表鎖恆經 keyCheck.withWriteLock(有、無引用連帶各一處); WWebPerm.mjs 自身不取鎖(0 處)', function() {
                 //去註解與 JSDoc 後之可執行碼(JSDoc 內說明文字含 withTabLocks( 字樣不計)
                 let pure = (rel) => sourceLines(path.join(projRoot, rel), 'code').map((l) => l.text).join('\n')
                 let calls = withTabLocksCalls(pure('server/syncCore.mjs'))
-                assert.strict.equal(calls.length, 2, 'syncCore.mjs 之 withTabLocks( 呼叫數')
+                assert.strict.equal(calls.length, 1, 'syncCore.mjs 之 withTabLocks( 呼叫數')
                 let outer = calls.filter((a) => /^\s*lockTabs,\s*\[keyTable\]\s*,/.test(a))
-                let inner = calls.filter((a) => /^\s*lockTabs,\s*\[holder\]\s*,/.test(a))
+                let inner = [...pure('server/syncCore.mjs').matchAll(/await withWriteLock\(lockTabs, \{ keyTable, (holder|holder: null), recheck \}, /g)].map((m) => m[1]).sort()
                 assert.strict.equal(outer.length, 1, '外層取本表鎖 withTabLocks(lockTabs, [keyTable], …)')
-                assert.strict.equal(inner.length, 1, '內層取引用端表鎖 withTabLocks(lockTabs, [holder], …)')
-                assert.strict.ok(/,\s*\[keyTable\]\s*$/.test(inner[0]), '內層須帶 held 參數 [keyTable]')
+                assert.strict.deepEqual(inner, ['holder', 'holder: null'], '內層取鎖 withWriteLock 兩處(有、無引用連帶)')
                 assert.strict.equal(withTabLocksCalls(pure('server/WWebPerm.mjs')).length, 0, 'WWebPerm.mjs 自身不取鎖(外部同步已搬出)')
             })
 

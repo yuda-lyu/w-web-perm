@@ -20,7 +20,7 @@ import { restoreExternalOrder, dropServerOnlyDiff, restoreServerFields, checkExt
 import { isBaselineValid, getContract } from '../src/js/rowDigest.mjs'
 import { getRefTarget, parseSubject, parseRefDecl, checkSubjectIdentity, checkRefIdentity } from '../src/js/refIdentity.mjs'
 import { getRejectKey } from 'w-serv-orm/src/baseline.mjs'
-import { findTouchedDup, findDupIndex, withTabLocks, checkUsersWrite, mapKeyOf, loginIdOf, findLoginIdClashDetail } from './keyCheck.mjs'
+import { findTouchedDup, findDupIndex, withTabLocks, withWriteLock, checkUsersWrite, mapKeyOf, loginIdOf, findLoginIdClashDetail } from './keyCheck.mjs'
 import { checkCascadePlan, writeWithCascade } from './cascadeWrite.mjs'
 import { logText, logResKey, LOG_ERR_OPT } from './srLog.mjs'
 
@@ -144,6 +144,15 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
     }
 
 
+    //readLocked: 取得本表鎖後之讀取. 先再驗操作者(recheck 為 null 者不再驗), 先於讀取與基準比對: 等鎖期間被降權者一律回 userNotAdmin, 不因基準已過期而得到「請重新載入」(R-ADMIN-RECHECK-01)
+    let readLocked = async (keyTable, recheck) => {
+        if (recheck !== null) {
+            await recheck()
+        }
+        return await woItems[keyTable].select()
+    }
+
+
     //updateTabItems
     let updateTabItems = async (keyTable, userId, rows, keyDetect, opt = {}) => {
         // console.log('updateTabItems', keyTable, userId, rows.length, keyDetect)
@@ -192,6 +201,9 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
 
         //pickKeysOnly, 僅採納既有列之指定欄位變更(見 mergePickKeysOnly), 未給則整表 diff 寫入
         let pickKeysOnly = get(opt, 'pickKeysOnly', null)
+
+        //recheck, 鎖內再驗操作者身分之函數(WWebPerm 之 requireAdmin 產生, R-ADMIN-RECHECK-01; 不接受用戶端給): 進入函數時之判定早於取鎖, 等鎖期間操作者可能已被降權、停用或刪除; 不符時由其 reject, 本次零寫入. 未給者不再驗(直接呼叫本檔之單元測試)
+        let recheck = get(opt, 'recheck', null)
 
         //idsNew: 前端標為新增(transient 欄位 _isNew === true, 清單頁 addItem / copyItem 標記)之列 id, 供下方比對既有列 (ADR-025);
         //_isNew 不在 schema keys 內, 下方 ltdtmapping 取欄時即剝除不入庫. pickKeysOnly 模式不採納新增列(見 mergePickKeysOnly), 故不收集
@@ -332,7 +344,8 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
             tables: [keyTable],
 
             //新鮮讀取: 直讀 woItems(WServOrm 未開 useCache), 不經任何快取(規格第 12 節)
-            read: () => woItems[keyTable].select(),
+            //取得本表鎖之後先再驗操作者, 先於讀取與基準比對: 等鎖期間被降權者一律回 userNotAdmin, 不因基準已過期而得到「請重新載入」
+            read: () => readLocked(keyTable, recheck),
 
             //表級載入基準比對(R-PRINCIPLE-00 原則 7、使用者 2026-10-22 裁示原則 10「多人同時編輯以表雜湊比對, 先動先贏」; 規則帳本 R-BASELINE-01, ADR-037 Update(perm-run01)):
             //有基準者, 草稿載入時之整表須與目前庫內整表相同(任一列內容摘要不同、列被增刪、名次不同即過期), 否則整次拒收 saveStale、零寫入, 不部分變更、不上鎖; 摘要依寫入契約(排除 order 與伺服器專有欄, 名次入基準).
@@ -535,11 +548,13 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
         //取齊鎖之後才讀取引用端、規劃與預檢(新名撞懸空名、歷史同名組改名、容器內相撞、改寫後欄位驗證), 預檢與寫入涵蓋同一版本(外審 A.3), 被拒時資料表零變更.
         //寫入為引用端先、主體後, 失敗時補償還原引用端(cascadeWrite.mjs)
         //未帶 id 之列(API 直打; 寫入時 ORM 補隨機主鍵, 即舊列刪、新列增)改依名稱對應既有列, 同名即同一實體而不清空引用(fillIdlessIds)
+        //取齊鎖後先再驗操作者才寫入(withWriteLock, R-ADMIN-RECHECK-01)
+
         let rowsPlan = arrHas(keyTable, ['targets', 'pemis', 'grups']) ? fillIdlessIds(keyTable, ltdtOld, ltdtNew) : ltdtNew
         let kind = arrHas(keyTable, ['targets', 'pemis', 'grups']) ? diffRefTargets({ keyTable, rowsOld: ltdtOld, rowsNew: rowsPlan, opt: { cascadeRename } }) : null
         if (kind !== null && (kind.renames.length > 0 || kind.delNames.length > 0)) {
             let holder = REF_OF[keyTable].holder
-            return await withTabLocks(lockTabs, [holder], async () => {
+            return await withWriteLock(lockTabs, { keyTable, holder, recheck }, async () => {
                 let holdersOld = await woItems[holder].select()
                 let plan = planRefChanges({ keyTable, rowsOld: ltdtOld, rowsNew: rowsPlan, holdersOld, opt: { cascadeRename } })
                 let errPlan = plan.err !== null ? plan.err : checkCascadePlan(plan)
@@ -549,12 +564,10 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
                 }
                 await writeWithCascade({ plan, holdersOld, woItems, procOrm, userId, srLog, writeMain })
                 return await readAfter(plan.changes.length > 0 ? holder : null)
-            }, [keyTable])
+            })
         }
 
-        await writeMain()
-
-        return await readAfter()
+        return await withWriteLock(lockTabs, { keyTable, holder: null, recheck }, () => writeMain().then(() => readAfter()))
 
             },
         }).catch(mapGuardErr(keyTable, userId))))
@@ -580,10 +593,14 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
     }
 
 
+    //四個寫入函數之 optSrv 為伺服端設定(WWebPerm 組入, 不接受用戶端給): recheck 為鎖內再驗操作者身分之函數(見 updateTabItems), 各表另有者見該函數
+
+
     //updateTargets
-    let updateTargets = async (userId, rows, opt = {}) => {
+    let updateTargets = async (userId, rows, opt = {}, optSrv = {}) => {
         let rowsAfter = null
         let optc = pickClientOpt(opt)
+        optc.recheck = get(optSrv, 'recheck', null)
         try {
             rowsAfter = await updateTabItems('targets', userId, rows, 'id', optc)
         }
@@ -594,9 +611,10 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
 
 
     //updatePemis
-    let updatePemis = async (userId, rows, opt = {}) => {
+    let updatePemis = async (userId, rows, opt = {}, optSrv = {}) => {
         let rowsAfter = null
         let optc = pickClientOpt(opt)
+        optc.recheck = get(optSrv, 'recheck', null)
         try {
             rowsAfter = await updateTabItems('pemis', userId, rows, 'name', optc)
         }
@@ -606,11 +624,12 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
     }
 
 
-    //updateGrups, optSrv 為伺服端設定(WWebPerm 組入, 不接受用戶端給): pickKeysOnly 給 ['cpemis'] 時僅採納既有群組之權限指派變更(群組頁唯讀而由權限頁之「所屬群組」對話框送出; 見 editMode.mjs)
+    //updateGrups, optSrv.pickKeysOnly 給 ['cpemis'] 時僅採納既有群組之權限指派變更(群組頁唯讀而由權限頁之「所屬群組」對話框送出; 見 editMode.mjs)
     let updateGrups = async (userId, rows, opt = {}, optSrv = {}) => {
         let rowsAfter = null
         let optc = pickClientOpt(opt)
         optc.pickKeysOnly = get(optSrv, 'pickKeysOnly', null)
+        optc.recheck = get(optSrv, 'recheck', null)
         try {
             rowsAfter = await updateTabItems('grups', userId, rows, 'name', optc)
         }
@@ -622,10 +641,10 @@ function proc(woItems, procOrm, { srLog, withTabLocks: lockTabs, guardWrite, loc
 
     //updateUsers, opt.pickKeysOnly 給 ['cgrups'] 時僅採納既有使用者之群組指派變更(使用者頁為 'for:grups', 或唯讀而由群組頁之「所屬使用者」對話框送出; 伺服端設定, WWebPerm 組入, 不接受用戶端給);
     //opt.baseline／opt.returnRows 為用戶端給(其餘 opt 鍵不採納, 見 pickClientOpt 與 WWebPerm 之 kpFunExt)
-    let updateUsers = async (userId, rows, opt = {}) => {
+    let updateUsers = async (userId, rows, opt = {}, optSrv = {}) => {
         let rowsAfter = null
         try {
-            rowsAfter = await updateTabItems('users', userId, rows, 'id', opt)
+            rowsAfter = await updateTabItems('users', userId, rows, 'id', { ...opt, recheck: get(optSrv, 'recheck', null) })
         }
         catch (err) { throw errLog('updateUsers-error', userId, err) }
         srLog.info({ event: 'updateUsers-success', userId })

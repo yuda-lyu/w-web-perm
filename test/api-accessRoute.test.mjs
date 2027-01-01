@@ -236,11 +236,11 @@ describe('api-accessRoute (路由與注入函數之把關; R-ACCESS-01、R-CHECK
             assert.deepEqual([n.getUser, n.verifyClient, n.verifyApp], [1, 1, 0])
         })
 
-        it('AR-006 requireAdmin 讀庫失敗: 拒絕 userNotAdmin、零寫入, 並恰記一筆 requireAdmin-read-fail(只有錯誤類別與代碼)', async function() {
+        it('AR-006 requireAdmin 讀庫失敗(進入時、取得表鎖後、寫入前三次之任一): 拒絕 userNotAdmin、零寫入, 並各恰記一筆 requireAdmin-read-fail(只有錯誤類別與代碼)', async function() {
             let rows = (await be.rpc('targets.select', [], 'sys')).output.sort((a, b) => a.order - b.order)
             assert.ok(rows.length > 0)
             let mod = (d) => rows.map((v, i) => (i === 0 ? { ...v, description: d } : v))
-            //一次成功之寫入讀 users 表 n 次(連線閘、執行身分、requireAdmin 等); 逐次注入故障, 恰一次落在 requireAdmin
+            //一次成功之寫入讀 users 表 n 次(連線閘、執行身分、requireAdmin 等); 逐次注入故障, 恰三次落在 requireAdmin(進入時一次, 取得表鎖後之再驗二次; R-ADMIN-RECHECK-01), 且為最後三次
             await be.ipc('counts', { reset: true })
             assert.deepEqual(await be.rpc('updateTargets', [mod('ar6-0'), {}], 'sys'), { state: 'success', output: 'saveTabItemsSuccess' })
             let n = (await be.ipc('counts')).usersSelect
@@ -262,10 +262,11 @@ describe('api-accessRoute (路由與注入函數之把關; R-ACCESS-01、R-CHECK
                     assert.equal(now, 'ar6-0')
                 }
             }
-            assert.equal(hits.length, 1, `恰一次由 requireAdmin 拒絕, 實得 ${JSON.stringify(hits)}`)
-            let { line, lines } = await be.waitLog((o) => o.event === 'requireAdmin-read-fail', n0)
-            assert.deepEqual({ level: line.level, err: line.err, funcName: line.funcName, userId: line.userId }, { level: 40, err: '(Error 11000)', funcName: 'updateTargets', userId: 'id-for-admin' })
-            assert.equal(lines.filter((o) => o.event === 'requireAdmin-read-fail').length, 1)
+            assert.deepEqual(hits, [n - 2, n - 1, n], '恰三次由 requireAdmin 拒絕')
+            await be.waitLog((o) => o.event === 'requireAdmin-read-fail' && o.stage === 'locked', n0)
+            let lines = be.readLog().slice(n0)
+            let line = { level: 40, err: '(Error 11000)', funcName: 'updateTargets', userId: 'id-for-admin' }
+            assert.deepEqual(lines.filter((o) => o.event === 'requireAdmin-read-fail').map(({ level, err, funcName, userId, stage }) => ({ level, err, funcName, userId, stage })), [{ ...line, stage: undefined }, { ...line, stage: 'locked' }, { ...line, stage: 'locked' }])
             assert.ok(!JSON.stringify(lines).includes('SYNTH-DB-FAIL'), 'srLog 不含錯誤原文')
         })
 

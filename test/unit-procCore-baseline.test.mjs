@@ -4,7 +4,7 @@
 //  server/lockSave.mjs＋wsemi cacheSt(真)、src/js/rowDigest.mjs＋w-serv-orm/src/baseline.mjs(真, 版本 h1)、src/schema/contracts(真); 僅資料表以記憶體替身取代 w-orm-lmdb, 不起服務.
 //斷言原則: 預期值獨立於實作——「是否被拒」「寫了什麼」一律以替身資料表之快照(snapshot)與呼叫計數(cnt／instrument)驗證; 基準以 makeBaseline(rows, 表) 建(前端同函數, 規格 §8), 但不以被測函數算預期結果.
 //
-//規格依據: C:\opensrcOper\dspec\多人同時編輯之寫入契約.md(以下簡稱「規格」)第 3～8、13 節.
+//規格依據: <主控根>/dspec/多人同時編輯之寫入契約.md(以下簡稱「規格」)第 3～8、13 節.
 //規格句(本檔所翻譯者; 每條 assertion 之註解標明所對應者):
 //  [S6-ATOMIC]  規格 §6「原子: 讀取、比對、diff、寫入在同一表鎖內(guardWrite)」
 //  [S6-WHOLE]   規格 §6「整表存檔: 刪除集合＝基準內(且在 scope 內)之 id − 送出之 id, 不得以『庫內全部 − 送出』」「只寫客戶端欄位與雙方欄位; 伺服器專有欄位取庫內值」
@@ -37,7 +37,7 @@
 //  UB-12 靜態站點不變式(procCore／cascadeWrite 原始碼) 6
 //  未測(刻意): 多行程部署(規格 §12 不在支援範圍)、前端草稿保護 V11(見 unit-draftSync／unit-dataReloadGuard)、V10 前後端基準同值(見 unit-rowDigest)、外部匯入 srcKey 差異同步(V2, 本套件另案)、
 //        pickKeysOnly 模式之 mustExist 細節(見 unit-procCore-external EXT-G)、不帶基準之既有政策(見 unit-procCore-updateTabItems／external).
-//跑法: node C:/opensrcOper/tools/quiet-run.mjs --name ub -- node node_modules/mocha/bin/mocha.js --no-parallel test/unit-procCore-baseline.test.mjs --timeout 120000 --exit
+//跑法: node <主控根>/tools/quiet-run.mjs --name ub -- node node_modules/mocha/bin/mocha.js --no-parallel test/unit-procCore-baseline.test.mjs --timeout 120000 --exit
 import assert from 'assert'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -1169,7 +1169,8 @@ describe('unit-procCore-baseline (多人同時編輯之寫入契約: 基準／�
             A.equal((code.match(/guardWrite\(\{/g) || []).length, 1, 'guardWrite 呼叫點恰一處')
             let iGuard = code.indexOf('guardWrite({')
             let iTables = code.indexOf('tables: [keyTable]')
-            let iRead = code.indexOf('read: () => woItems[keyTable].select()')
+            A.ok(/let readLocked = async \(keyTable, recheck\) => \{\s*if \(recheck !== null\) \{\s*await recheck\(\)\s*\}\s*return await woItems\[keyTable\]\.select\(\)\s*\}/.test(code), 'readLocked: 先再驗操作者, 再新鮮讀取(R-ADMIN-RECHECK-01)')
+            let iRead = code.indexOf('read: () => readLocked(keyTable, recheck)')
             let iBase = code.indexOf('baseline: baseline === null ? undefined : baseline')
             let iContract = code.indexOf('contract: getContract(keyTable)')
             let iWrite = code.indexOf('write: async (ltdtOld)')
@@ -1202,11 +1203,15 @@ describe('unit-procCore-baseline (多人同時編輯之寫入契約: 基準／�
             A.ok(!/get\(opt,\s*'mustExist'|opt\.mustExist|keepUserId/.test(code), 'procOrm 之 opt 不得取自客戶端 opt(也不用 keepUserId)')
         })
 
-        it('SITE-UB-004 procCore 不自建鎖: 不含 kmx／pmKeyMutex／tabWriteKey; 引用端表鎖經 keyCheck.withTabLocks(lockTabs, [holder], …, [keyTable])', function() {
+        it('SITE-UB-004 procCore 不自建鎖: 不含 kmx／pmKeyMutex／tabWriteKey; 寫入前之引用端表鎖與 users 表鎖經 keyCheck.withWriteLock(與外部同步共用), 其內經 withTabLocks(lockTabs, ts, …, [keyTable])', function() {
             let code = readCode('server/procCore.mjs')
             A.ok(!/\bkmx\b|pmKeyMutex|tabWriteKey/.test(code), 'procCore 不得自建鎖')
-            A.ok(/withTabLocks\(lockTabs,\s*\[holder\],\s*async \(\) => \{/.test(code), '引用端表鎖由 withTabLocks(lockTabs, [holder], …) 取得')
-            A.ok(/\},\s*\[keyTable\]\)/.test(code), '取引用端鎖時須帶 held 參數 [keyTable](階層守門)')
+            A.equal((code.match(/withWriteLock\(lockTabs, \{ keyTable, holder(?:: null)?, recheck \}/g) || []).length, 2, '有、無引用連帶各一處')
+            code = readCode('server/keyCheck.mjs')
+            code = code.slice(code.indexOf('async function withWriteLock('))
+            A.ok(/let ts = \[\.\.\.\(holder !== null \? \[holder\] : \[\]\), \.\.\.\(needUsers \? \['users'\] : \[\]\)\]/.test(code), '所取之表: 引用端(有引用連帶者)與 users(須再驗操作者者)')
+            A.ok(/withTabLocks\(lockTabs,\s*ts,\s*async \(\) => \{/.test(code), '寫入前之表鎖由 withTabLocks(lockTabs, ts, …) 取得')
+            A.ok(/\},\s*\[keyTable\]\)/.test(code), '取上述表鎖時須帶 held 參數 [keyTable](階層守門)')
         })
 
         it('SITE-UB-005 cascadeWrite 之引用端 save 帶 { mustExist: true }(只改不增, 不復活已刪之引用端列), 且不自建鎖', function() {

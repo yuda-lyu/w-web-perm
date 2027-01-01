@@ -45,3 +45,10 @@
 - **站點全集(2026-11-23; 指令: `rg -n "timeLength" server --glob '*.mjs'`, 另以 TL-006a 釘住檔案全集)**: `WWebPerm.mjs`(kpFunExt `getStaEvent`: 只轉交 `psi.getStaEvent`, 遠端唯一入口)→ `procStaInfor.mjs`(檢測)→ `staLogs/staEvent.callWorker.mjs`／`staLogsCore.callWorker.mjs`／`staEvent.mjs`(轉交)→ `staLogs/staLogsCore.mjs`(`genPlan` 檢測; 核心); `staEventTable` 無 `timeLength`. 全數已覆蓋.
 - **測試**: `unit-staLogs-timeLength`(TL-001 判準全表; TL-002 無效 33 種 × 6 層〔子行程加逾時, 修前同步無窮迴圈之候選被逾時終止〕; TL-003 有效 11 種 × 層; TL-004 single-flight 同鍵; TL-004d single-flight 之 `timeNow` 部分〔被採用者同毫秒併、不同時刻與未給不併、兩端邊界、被視為未給者 21 種與未給同一 promise 且不同步拋錯、結果層〕; TL-005 `timeNow` 範圍外 13 種〔含 Date 極值〕退回現在＋範圍內 2 種〔epoch 0、2100-01-01〕照常採用; TL-006 站點不變式 a～d)＋`test/tools/timeLengthChild.mjs`; `api-staEventTimeLength`(真後端, 遠端 RPC); 既有 `unit-staLogs-futureBucket`(FB-4／FB-5 依本節第 6 點更改)、`unit-staEvent`、`unit-staEvent-golden`.
 - **不得**: 以 `Number()`／`parseInt`／`+v` 轉換 `timeLength` 後再判斷(`Number('')`、`Number(null)`、`Number([7])` 皆非有效輸入之轉換結果); 於 `kpTime` 迴圈內才檢查; 放寬上限而不處理 `kpTime` 長度(timeLength×24 筆之陣列)。
+
+## 事件統計表之時窗(2027-01-01, R-STA-WINDOW-01)
+
+- **各欄為往前推剛好 N 小時**: 「最近1小時／4小時／8小時／1日」計入經過時間未滿 1／4／8／24 小時之紀錄, 恰滿者不計. 實作 `staLogsCore.mjs:scanTableFiles` 以捨去小數後之時數判 `< N`; 寫成 `<= N` 會多算一小時(每 10 分鐘 1 筆時, 最近 1 小時得 12 而非 6).
+- 欄為包含關係, 各欄獨立累計; 晚於現在 1 小時以上者不計(未滿 1 小時者取整為 0 而計入, 沿用原行為).
+- 開檔範圍仍取 25 小時: 檔名只到小時, 跨整點寫入之列可能落在前一小時之檔.
+- **測試**: `unit-staEvent` UNIT-003、UNIT-007(逐欄兩側邊界); `unit-staEvent-golden` GOLD-002(與獨立實作比對). `test/staLogs-golden/expected.json` 由 `gen-expected.mjs` 以改造前實作並把時鐘撥快 1 小時產出統計表部分, 不手改.

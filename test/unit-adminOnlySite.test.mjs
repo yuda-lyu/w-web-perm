@@ -8,7 +8,7 @@
 //  AOS-S3   後台登入檢查 /api/getUserByToken 只經 getAndVerifyAdminUser;
 //  AOS-S4   /api/getPerm 仍經 getAndVerifyClientUser(一般使用者查本人權限樹照常; 不得誤加角色檢查), 且是 getAndVerifyClientUser 唯一的路由呼叫點;
 //  AOS-S5   角色於部署方 verifyClientUser 之前判定(檢查之值即使用之值), 部署方可修改其收到之 user 物件而不影響角色判定;
-//  AOS-S6   requireAdmin 經 isAdminRow, 四個寫入函數各先經 requireAdmin 再進 procCore(縱深防禦);
+//  AOS-S6   requireAdmin 經 isAdminRow, 四個寫入函數各先經 requireAdmin 再進 procCore, 並把它交回之再驗函數傳給 procCore(縱深防禦; R-ADMIN-RECHECK-01);
 //  AOS-S7   server/ 內以 isAdmin 判斷角色之站點只有 adminCheck.mjs(isAdminRow)與 token 欄位格式檢查(checkUser); 其餘一律不得自行比對 isAdmin.
 //跑法: npx mocha test/unit-adminOnlySite.test.mjs --reporter list --timeout 30000
 import assert from 'assert'
@@ -133,15 +133,16 @@ describe('unit-adminOnlySite (權限後台與資料通道只限系統管理者�
             A.ok(!/token|user\b|userId|email/.test(m[0].replace('event: \'getAndVerifyAdminUser-error\'', '')), '角色拒絕之 srLog 不得記 token 與使用者資料')
         })
 
-        it('AOS-S6 requireAdmin 經 isAdminRow; 四個寫入函數各先經 requireAdmin 再進 procCore(縱深防禦)', function() {
-            let body = takeBody(code, /let requireAdmin = async/)
-            A.ok(body.includes('isAdminRow(u)'), 'requireAdmin 須經 isAdminRow')
+        it('AOS-S6 requireAdmin 經 checkAdminRow(判準 isAdminRow); 四個寫入函數各先經 requireAdmin 再進 procCore, 並傳入再驗函數(縱深防禦)', function() {
+            A.ok(/\bisAdminRow\(/.test(takeBody(code, /let checkAdminRow = async/)), 'checkAdminRow 須經 isAdminRow')
+            A.ok(/await checkAdminRow\(userId, funcName\)/.test(takeBody(code, /let requireAdmin = async/)), 'requireAdmin 須經 checkAdminRow')
             for (let fn of ['updateTargets', 'updatePemis', 'updateGrups', 'updateUsers']) {
                 let b = takeBody(code, new RegExp(`${fn}: async \\(userId, rows, opt(?:Client)?\\) => \\{`), /\n            \},\n/)
                 let iReq = b.indexOf(`requireAdmin(userId, '${fn}')`)
                 let iPc = b.indexOf('pc.')
                 A.ok(iReq > 0, `${fn} 須呼叫 requireAdmin`)
                 A.ok(iPc > iReq, `${fn} 須先 requireAdmin 再進 procCore`)
+                A.ok(b.includes(`let recheck = await requireAdmin(userId, '${fn}')`) && new RegExp(`pc\\.${fn}\\([^\\n]*\\{ (?:pickKeysOnly, )?recheck \\}\\)`).test(b), `${fn} 須把再驗函數交給 procCore(取鎖之後、寫入之前再驗一次)`)
             }
         })
 

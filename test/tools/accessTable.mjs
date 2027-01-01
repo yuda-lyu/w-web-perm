@@ -7,7 +7,7 @@ import { parse } from './srLogArgsScan.mjs'
 //level: 可使用者之等級
 //  admin  系統管理者, 或系統服務用途之應用系統(getAndVerifyAdminUser)
 //  user   在表、啟用且部署方放行之使用者, 只查本人(getAndVerifyClientUser)
-//  app    應用系統路由: 在表者須為系統管理者, 不在表者須外部身分帶 isAdmin 為 'y'(getAndVerifyAppUser)
+//  app    應用系統路由: 系統服務用途(id 以 'app:' 開頭, 不查表)與不在表者須外部身分帶 isAdmin 為 'y', 在表者須為系統管理者(getAndVerifyAppUser)
 //guards: 該路由之處理函數(含其呼叫之 verifySyncCaller)所用之驗證函數, 恰為所列者
 //gate: 交給 w-serv-hapi 之存取宣告; 四條皆為 'public'(框架不代驗, 由處理函數自行驗證)
 const ROUTES = [

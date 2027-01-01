@@ -15,6 +15,17 @@
 - 盤點:`grep -c "= wrapInjected(" server/WWebPerm.mjs` 得 3;`grep -c "b !== true" server/WWebPerm.mjs` 得 3.
 - 測試:`unit-wrapInjected` WRAP-010～015、WRAP-SITE-003;`api-accessRoute` AR-003、AR-004、AR-008;`unit-wwebperm-init` SITE-OPT-002.
 
+## R-CALLBACK-WAIT-01 使用端函數之回傳以 isThenable 判斷是否等待
+
+1. 使用端之函數可能回傳有 `then` 方法而非原生 Promise 之物件. 判斷要不要等待一律用 wsemi `isThenable`, 不用 `ispm`(它以物件之型別標籤判斷, 其他 Promise 實作會被當成一般物件).
+2. 三個注入函數之等待另由 `wrapInjected` 保證(其包裝為非同步函數). `WWebPerm.mjs` 之判斷保留, 使單看該處即知結果已等待.
+3. 讀取 `then` 即拋錯之物件, 視同該函數失敗(`inject-<函數名>-fail`), 不得使驗證通過, 亦不得使請求停住.
+4. 判定後要呼叫 `.catch`、`.finally` 者先轉成原生 Promise(只有 `then` 之物件沒有這兩個方法).
+
+- 站點: `server/WWebPerm.mjs` 之 `isThenable(` 4 處(`getExtUser`、`verifySystemApp`、`getAndVerifyClientUser`、`getAndVerifyAppUser`); `src/perm.mjs` 之 `callBack`(以 `Promise.resolve(r)` 轉換後才 `.catch`). `src/getPerm.mjs`、`src/getPermUserInfor.mjs` 之 `funConvertPerm` 一律 `await`, 不需判斷.
+- 盤點: `grep -c "ispm(" server/WWebPerm.mjs` 得 0; `grep -c "if (isThenable(" server/WWebPerm.mjs` 得 4.
+- 測試: `api-injectReturn` AIR-001、AIR-002(四處 × 同步值、原生 Promise、只有 `then` 之物件、自設標籤之子類、同步拋錯、`then` 讀取即拋錯).
+
 ## R-OPT-01 建構選項一律由讀取器取一次;影響身分、位址與保留者給了而無效即拋錯
 
 1. `serverPort`(1～65535)、`mappingBy`(三值)、`logFd`(可作路徑之字串)、`logNumKeep`(1～1000000000)給了而無效者,建構時拋 `invalid opt.<鍵>: must be <允許之值>`,不帶輸入值,不靜默改用預設.

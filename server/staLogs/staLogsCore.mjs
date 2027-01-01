@@ -516,7 +516,7 @@ function staLogs(timeLength = 7, timeInterval = 'hr', opt = {}) {
 
 
 // ---------------------------------------------------------------------------
-// staEventTable: 各 event 近 1日/8hr/4hr/1hr 巢狀窗計數 (語意與原 staEventTable.mjs 逐行一致)
+// staEventTable: 各 event 近 1日/8hr/4hr/1hr 巢狀窗計數 (往前推剛好 N 小時; 除窗之長度外, 逐行語意與原 staEventTable.mjs 一致)
 // ---------------------------------------------------------------------------
 
 //absFloor: dayjs diff 之取整 (負數向零取整), 對齊原 now.diff(ot(v.time), 'hour')
@@ -559,7 +559,7 @@ async function scanTableFiles(files, nowMs) {
                 //dh, 距今幾小時 (對齊 dayjs diff(hour) 之取整)
                 let tms = toMsForTable(v.time, nowMs)
                 let dh = absFloor((nowMs - tms) / 3600000)
-                if (dh < 0 || dh > 24) {
+                if (dh < 0 || dh >= 24) {
                     return //超過 1日窗或未來時間略過 (NaN 時兩者皆 false, 與原語意同)
                 }
 
@@ -568,17 +568,17 @@ async function scanTableFiles(files, nowMs) {
                     kp[event] = { last1Day: 0, last8Hour: 0, last4Hour: 0, last1Hour: 0 }
                 }
 
-                //巢狀窗各自累計 (1hr⊂4hr⊂8hr⊂24hr)
-                if (dh <= 24) {
+                //巢狀窗各自累計 (1hr⊂4hr⊂8hr⊂24hr): dh 為取整後之經過小時數, 近 N 小時為 dh 小於 N(用 <= 會多算一小時)
+                if (dh < 24) {
                     kp[event].last1Day += 1
                 }
-                if (dh <= 8) {
+                if (dh < 8) {
                     kp[event].last8Hour += 1
                 }
-                if (dh <= 4) {
+                if (dh < 4) {
                     kp[event].last4Hour += 1
                 }
-                if (dh <= 1) {
+                if (dh < 1) {
                     kp[event].last1Hour += 1
                 }
             })
@@ -610,7 +610,7 @@ async function staTable(opt = {}) {
     //srLog
     let srLog = get(opt, 'srLog', null)
 
-    //files, 開檔前剔除窗外檔; 用 25h (非 24h) 是因 diff('hour') 取整, 最舊可能到 now-25h, 多留一小時確保不漏讀
+    //files, 開檔前剔除窗外檔; 用 25h (非 24h) 為多留一小時: 檔名只到小時, 跨整點寫入之列可能落在前一小時之檔
     let files = listFiles(fdLog, now.subtract(25, 'hour'), 'YYYY-MM-DDTHH')
 
     //scan

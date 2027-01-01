@@ -69,7 +69,8 @@ describe('unit-syncCore (外部匯入依 srcKey 差異同步, perm-run03, R-IMPO
         let { srLog, logs } = mkSrLog()
         let cst = cacheSt()
         let core = mkCore(ds, woItems)
-        let sc = syncCore({ woItems, procOrm: core.procOrm, lockTabs: core.withTabLocks, srLog, mappingBy: opt.mappingBy || 'id', cascadeRename: opt.cascadeRename !== false })
+        let wrapLock = opt.wrapLock || ((f) => f) //包裝取鎖函數, 供記錄取鎖次序
+        let sc = syncCore({ woItems, procOrm: core.procOrm, lockTabs: wrapLock(core.withTabLocks), srLog, mappingBy: opt.mappingBy || 'id', cascadeRename: opt.cascadeRename !== false })
         let pc = autoDecl(proc(woItems, core.procOrm, { srLog, ...core.lock, lockSave: createLockSave(cst) }), woItems)
         let env = { seed, woItems, logs, cst, core, sc, pc }
         envs.push(env)
@@ -131,6 +132,76 @@ describe('unit-syncCore (外部匯入依 srcKey 差異同步, perm-run03, R-IMPO
     const U = (srcKey, name, extra = {}) => ({ srcKey, name, email: `${name}@ext.example.com`, description: `d-${srcKey}`, order: 10, isAdmin: 'n', isActive: 'y', cgrups: J({ G1: OR }), ...extra })
     const P = (srcKey, name, extra = {}) => ({ srcKey, name, description: `d-${srcKey}`, order: 10, crules: J({ [T1]: 'y' }), ...extra })
     const TG = (srcKey, extra = {}) => ({ srcKey, description: `d-${srcKey}`, order: 10, ...extra })
+
+
+    //規格句: 呼叫者之等級依使用者表之列判定者, 取得本表鎖後(先於一切檢查與讀取)、取齊引用端與 users 表之鎖後(寫入前)各再驗一次, 不符者原樣拋出該鍵、零寫入; 本表即 users 者只驗第一次; 未給再驗函數者不再驗, 亦不另取 users 表之鎖
+    describe('鎖內再驗呼叫者等級(規則帳本 R-ADMIN-RECHECK-01)', function() {
+        const BATCH = { targets: [TG('ext/a'), TG('ext/b')], pemis: [P('k1', 'N1'), P('k2', 'N2')], grups: [G('k1', 'N1'), G('k2', 'N2')], users: [U('k1', 'n1'), U('k2', 'n2')] }
+        const HOLDER = { targets: ['pemis'], pemis: ['grups'], grups: ['users'], users: [] }
+
+        //run: isDel 為 false 者新增兩列(無引用連帶), true 者先匯入兩列再送一列(刪除一列, 須取引用端表之鎖); 第 rejectAt 次再驗拒絕, null 為不給再驗函數
+        let run = async (kt, isDel, rejectAt) => {
+            let log = []
+            let env = createEnv({
+                wrapLock: (f) => (tables, fn) => f(tables, async () => {
+                    log.push(...tables)
+                    return await fn()
+                })
+            })
+            if (isDel) {
+                assert.ok((await sync(env, kt, 'extA', BATCH[kt])).ok)
+            }
+            log.length = 0
+            let sel = env.woItems[kt].select
+            env.woItems[kt].select = async (...a) => {
+                log.push('sel')
+                return await sel(...a)
+            }
+            let n = 0
+            let recheck = async () => {
+                n++
+                log.push('recheck')
+                if (n === rejectAt) {
+                    return Promise.reject('userNotAdmin')
+                }
+            }
+            let before = snapAll(env)
+            let n0 = cntAll(env)
+            let r = await env.sc.syncAndReplaceTabs(APP, { from: 'extA', rows: isDel ? BATCH[kt].slice(0, 1) : BATCH[kt] }, kt, ...(rejectAt === null ? [] : [{ recheck }])).then((v) => ({ ok: v }), (err) => ({ err }))
+            return { r, log: log.filter((v, i) => v !== 'sel' || log.indexOf('sel') === i), env, before, nWrite: cntAll(env) - n0 }
+        }
+
+        for (let kt of TABLES) {
+            for (let isDel of [false, true]) {
+                let label = isDel ? '刪除一列' : '新增'
+                let holder = isDel ? HOLDER[kt] : []
+                let locks = kt === 'users' ? [] : [...new Set([...holder, 'users'])]
+
+                it(`SC-RC-001-${kt} (${label}) 再驗皆通過: 次序為 取本表鎖 → 再驗 → 讀取 → 取其餘表鎖 → 再驗, 已寫入`, async function() {
+                    let o = await run(kt, isDel, 0)
+                    assert.ok(o.r.ok, JSON.stringify(o.r))
+                    assert.deepStrictEqual(o.log, [kt, 'recheck', 'sel', ...locks, ...(kt === 'users' ? [] : ['recheck'])])
+                    assert.ok(o.nWrite > 0)
+                })
+
+                it(`SC-RC-002-${kt} (${label}) 任一次再驗拒絕: 該鍵原樣拋出、零寫入; 第一次拒絕者不讀本表`, async function() {
+                    for (let rejectAt of kt === 'users' ? [1] : [1, 2]) {
+                        let o = await run(kt, isDel, rejectAt)
+                        assert.deepStrictEqual(o.r, { err: 'userNotAdmin' })
+                        assert.strictEqual(o.nWrite, 0)
+                        assertSnapEq(o.env, o.before, '再驗拒絕時四表須逐位元不變')
+                        assert.strictEqual(o.log.includes('sel'), rejectAt === 2)
+                    }
+                })
+
+                it(`SC-RC-003-${kt} (${label}) 未給再驗函數: 只取本表與引用端表之鎖`, async function() {
+                    let o = await run(kt, isDel, null)
+                    assert.ok(o.r.ok, JSON.stringify(o.r))
+                    assert.deepStrictEqual(o.log, [kt, 'sel', ...holder])
+                })
+            }
+        }
+    })
 
 
     describe('I1 冪等: 同一批次重送', function() {
@@ -375,6 +446,26 @@ describe('unit-syncCore (外部匯入依 srcKey 差異同步, perm-run03, R-IMPO
                 let env = createEnv()
                 await assertRejected(env, kt, 'appX', [(kt === 'users') ? { name: 'u' } : ((kt === 'pemis') ? { name: 'P' } : { description: 'd' })], 'srcKeyInvalid')
                 await assertRejected(env, kt, 'appX', [{ ...(kt === 'users' ? U('a', 'ua') : kt === 'pemis' ? P('a', 'PA') : TG('專案X/a')), id: 'z' }], 'idNotAllowed')
+            }
+        })
+
+        //規則帳本 R-APP-ID-01: users 之 srcKey 為登入識別(mappingBy 為 id), 不得以 'app:' 開頭; 不論 mappingBy 一律拒收
+        it('SC-I7-app users 之 srcKey 以 app: 開頭 → srcKeyInvalid、零寫入, srLog 帶原因 srcKeyReserved 與列號而不含其值; 大小寫不同與前有空白者、其餘三表不受此限', async function() {
+            for (let mb of ['id', 'email', 'name']) {
+                let env = createEnv({ mappingBy: mb })
+                await assertRejected(env, 'users', 'appX', [U('a', 'ua'), U('app:k1', 'ub')], 'srcKeyInvalid')
+                let ls = env.logs.filter((l) => l.event === 'syncAndReplaceTabs-error')
+                assert.strictEqual(ls.length, 1)
+                assert.deepStrictEqual([ls[0].msg, ls[0].reason, ls[0].from, ls[0].row, ls[0].field], ['srcKeyInvalid', 'srcKeyReserved', 'appX', 1, 'srcKey'])
+                assert.ok(!JSON.stringify(ls).includes('app:k1'))
+                let env1 = createEnv({ mappingBy: mb })
+                await assertRejected(env1, 'users', 'appX', [U('app:k1', 'ua'), U('b', 'ub')], 'srcKeyInvalid')
+                assert.deepStrictEqual(env1.logs.filter((l) => l.event === 'syncAndReplaceTabs-error').map((l) => [l.reason, l.row]), [['srcKeyReserved', 0]], '第一列亦擋')
+                let env2 = createEnv({ mappingBy: mb })
+                assert.strictEqual((await sync(env2, 'users', 'appX', [U('App:k1', 'ua'), U(' app:k1', 'ub')])).ok, true)
+                for (let [kt, r] of [['grups', G('app:k1', 'GA')], ['pemis', P('app:k1', 'PA')], ['targets', TG('app:k1')]]) {
+                    assert.strictEqual((await sync(createEnv({ mappingBy: mb }), kt, 'appX', [r])).ok, true, kt)
+                }
             }
         })
 

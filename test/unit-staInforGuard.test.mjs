@@ -60,7 +60,7 @@ describe('unit-staInforGuard (後台統計之防護, R-STA-GUARD-01)', function(
         let n0 = nRes('Timeout')
         let r = await runWorker({ kind: 'table', files: [], nowMs: Date.now() })
         assert.deepEqual(r, { kp: {}, errors: [] })
-        assert.equal(nRes('Timeout'), n0)
+        assert.ok(nRes('Timeout') <= n0, `前 ${n0} 後 ${nRes('Timeout')}`) //n0 可能含前一案尚未到期之計時器, 其間到期者只會使個數減少
     })
 
     it('STG-003 staLogs、staTable: 停滯之 worker 逾時後拒絕, 其後同參數之查詢重新執行而成功', async function() {

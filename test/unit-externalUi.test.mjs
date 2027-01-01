@@ -436,7 +436,7 @@ describe('unit-externalUi (清單頁外部列前端輔助與接線, F-23 / R-EXT
                 assert.strict.ok(c.includes('let sp = splitCheckedRows(vo.itemsCheck, vo.isLockExternal)'), `${fn} 過濾`)
                 assert.strict.ok(/if \(sp\.nBlocked > 0\) \{\s*vo\.\$dg\.showCheckYes\(fmtVars\(vo\.\$t\('externalRowDelBlocked'\), \{ n: sp\.nBlocked \}\), \{ type: 'warning' \}\)\s*\.then\(\(\) => \{\s*if \(size\(sp\.rows\) > 0\) \{\s*vo\.deleteItems\(sp\.rows\)\s*\}\s*\}\)\s*return\s*\}\s*vo\.deleteItems\(sp\.rows\)/.test(c), `${fn} 提示後才處理其餘; 全為外部列不刪除`)
                 assert.strict.ok(c.includes('deleteItems: function(itemsDel) {'), `${fn} deleteItems`)
-                assert.strict.ok(/each\(itemsDel, \(v\) => \{/.test(c), `${fn} 刪除以過濾後之項目計`)
+                assert.strict.ok(/(?:each|map)\(itemsDel, \(v\) => /.test(c), `${fn} 刪除以過濾後之項目計`)
                 assert.strict.ok(!/each\(vo\.itemsCheck, \(v\) => \{/.test(c), `${fn} 不再直接以 vo.itemsCheck 取刪除列`)
             }
         })

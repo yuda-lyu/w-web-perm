@@ -193,6 +193,9 @@ describe('unit-e2e-lifecycle (e2e 檔 DB 收尾對稱, R-E2E-ISO-01)', function(
     }
     //ISOLATED_OWN_DB: 會建立外部列, 而後端由 test/tools/routeBackend.mjs 起於 test/_tmp 專屬資料夾(自有資料庫; 不 import api-setup)者; 收尾為 be.stop()(停止後端並刪除整個資料夾), 不影響共用後端
     let ISOLATED_OWN_DB = {
+        'api-adminRecheck.test.mjs': '取鎖後再驗(R-ADMIN-RECHECK-01)以閘門停住寫入; 後端與資料庫皆為本檔專屬, 收尾即刪',
+        'api-appIdentity.test.mjs': '身分種類認定(R-APP-ID-01)須含經同步端點寫入之案; 後端與資料庫皆為本檔專屬, 收尾即刪',
+        'api-injectReturn.test.mjs': '部署方函數各種回傳(R-CALLBACK-WAIT-01)須經四條路由各走一次; 後端與資料庫皆為本檔專屬, 收尾即刪',
         'api-accessRoute.test.mjs': '同步端點之呼叫者驗證(R-SYNC-PREAUTH-01)須含通過者照常寫入之案; 後端與資料庫皆為本檔專屬, 收尾即刪',
         'api-editModeSave.test.mjs': '畫面唯讀之限制(R-EDITMODE-01)不及於同步端點, 須含四表照常寫入之案; 後端與資料庫皆為本檔專屬, 收尾即刪',
     }

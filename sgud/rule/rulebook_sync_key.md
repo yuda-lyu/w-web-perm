@@ -56,7 +56,7 @@
 
 > **perm-run05 修訂(2026-10-24, 主控收件裁示①②③)**: 本節規則 2～4 之「只計有效列」「他來源外部列不在匯入端拒收」及下表標 **[05 改]** 之列已被 **R-MAPKEY-05**(跨全表、不論 isActive、含他來源; `getPermUserInfor` 同口徑)取代, **以 R-MAPKEY-05 為準**; 其餘(O1 登入識別值定義、歷史撞值不擋之原則、檢查位置、固定錯誤鍵、`email`／`name` 不變)沿用.
 
-來源: 規格 `C:\opensrcOper\dspec\外部匯入之定義與機制.md` 第 9 節末(主控 2026-10-24 對 perm-run03 待裁示 1 採 O1; 不採「新增 `mappingBy='srcKey'`」〔O3〕, 因升版後以 `id` 模式部署者新匯入之使用者將靜默無法登入); 上位 R-PRINCIPLE-00 原則 3(衝突收嚴＋提示)、4(所有入口一致).
+來源: 規格 `<主控根>/dspec/外部匯入之定義與機制.md` 第 9 節末(主控 2026-10-24 對 perm-run03 待裁示 1 採 O1; 不採「新增 `mappingBy='srcKey'`」〔O3〕, 因升版後以 `id` 模式部署者新匯入之使用者將靜默無法登入); 上位 R-PRINCIPLE-00 原則 3(衝突收嚴＋提示)、4(所有入口一致).
 
 軸: 入口(外部匯入／後台存檔／登入) × 列形狀(後台列〔from 空〕有效／停用、外部列〔from 非空〕有效／停用、遷移前舊外部列〔無 srcKey〕、他 from 外部列同 srcKey) × 被觸及者(批次列／新增或停用改啟用之後台列／歷史既有未觸及) × `mappingBy`(`id`〔含省略與不合法值〕／`email`／`name`).
 
@@ -112,6 +112,8 @@
 - **判準**: 已套(三個入口); 刻意不套(`email`／`name` 模式; 歷史未觸及). 〔**[05 改]** 原載「停用列」「他來源外部列同 `srcKey`〔登入時拒〕」為刻意不套——perm-run05 起兩者皆已套用(R-MAPKEY-05)。〕
 - **測試**: `unit-loginId`(純函數 LI-001～038＋LI-016b／020b／020c＋SITE-LI)、`unit-procCore-loginId`(UL-001～015)、`unit-syncCore` SC-L1～L11、`api-mapKeyId`(真後端 MI-001～010)、`unit-keyCheck` SITE-KC-004; 變異驗證見報告與 `spec/evidence/perm-run04/mutation-results.md`. 〔perm-run05 更新見 R-MAPKEY-05。〕
 - **已知限制**: ①〔原載「他來源外部列彼此同 `srcKey` 不在匯入端拒收,登入時才拒」——**perm-run05 起不成立**,見 R-MAPKEY-05〕; ②〔原載「`nameDupReport --mapping-by id` 仍只報告 id 缺漏」——**perm-run05 起不成立**,已列登入識別撞值組,見 R-MAPKEY-05〕; ③舊外部列(無 `srcKey`)暫以 `id` 登入是過渡規則,首次匯入補上 `srcKey` 後失效(其 `id` 在失效前仍參與撞值比對).
+
+> 2027-01-01 增: `users` 之主鍵與 `srcKey` 不得以 `app:` 開頭(不論 `mappingBy`), 見 `rulebook_security_token.md` 之 R-APP-ID-01 第 5 點. 後台存檔於其餘檢查之前判定(`idReserved`), 外部同步於 `srcKeyInvalid` 之列判定(`srcKeyReserved`).
 
 ### R-MAPKEY-05 登入識別值須跨全表唯一(不論 isActive、含他來源); `getPermUserInfor` 的 userId 依登入對應解析(perm-run05, 2026-10-24; ADR-038 Update)
 

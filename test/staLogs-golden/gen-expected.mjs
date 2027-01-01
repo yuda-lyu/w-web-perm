@@ -5,7 +5,7 @@
 //      → 以「改造前實作」(./legacy/staEvent.mjs, ./legacy/staEventTable.mjs, 即 ADR-021 之前之原碼) 於假時鐘產 expected.json
 //FIXED now = 1788150896789 = 2026-08-31 12:34:56.789 (+08:00); tStart(7d) = 2026-08-24 12:34:56.789
 //擴充 fixture 時: 改本檔 → 依序重跑 fixture 與 expected → 跑 test/unit-staEvent-golden.test.mjs; expected 永遠由 legacy 產出, 不得手改。
-//  唯一加工: staEvent hr / day 於產出時剔除「晚於現在所屬桶」之未來時間桶 (dropFuture; R-STA-FUTURE-01, ADR-048, Gitea #57). legacy 檔本身不動.
+//  唯一加工: staEvent hr / day 於產出時剔除「晚於現在所屬桶」之未來時間桶 (dropFuture; R-STA-FUTURE-01, ADR-048, Gitea #57); table 以撥快 1 小時之假時鐘跑 legacy, 使各窗為剛好 N 小時 (genTable). legacy 檔本身不動.
 import './setTz.mjs'
 import fs from 'fs'
 import path from 'path'
@@ -151,6 +151,19 @@ function dropFuture(rs, fmt) {
     return kept
 }
 
+//近 N 小時之窗為往前推剛好 N 小時(spec 流程_統計資訊事件展示.md〈事件統計表之計算〉); 改造前實作 (legacy) 以「取整後之經過小時數 <= N」判定, 每窗多算一小時.
+//  取整後 <= N 等同經過時間 < N+1 小時, 故把假時鐘撥快恰 1 小時再跑 legacy, 即得「經過時間 < N 小時」之計數(legacy 檔不動、不手改任何值, 與被測碼之判定獨立).
+//  僅「晚於現在 1～2 小時」之列兩者不同(撥快後計入, 被測碼不計), 本 fixture 沒有該種列.
+async function genTable(staEventTable) {
+    globalThis.fakeDateShiftMs = 3600000
+    try {
+        return await staEventTable({ fdLog })
+    }
+    finally {
+        globalThis.fakeDateShiftMs = 0
+    }
+}
+
 async function genExpected() {
     if (Date.now() !== FIXED) {
         throw new Error('expected 須於假時鐘下產出: node --import ./test/staLogs-golden/fakeDate.mjs test/staLogs-golden/gen-expected.mjs expected')
@@ -160,7 +173,7 @@ async function genExpected() {
     console.log('now(fake)', Date.now(), ot().format())
     let hr = dropFuture(await staEvent(7, 'hr', { fdLog }), 'YYYY-MM-DDTHH')
     let day = dropFuture(await staEvent(7, 'day', { fdLog }), 'YYYY-MM-DD')
-    let table = await staEventTable({ fdLog })
+    let table = await genTable(staEventTable)
     let fp = path.join(fdRoot, 'expected.json')
     fs.writeFileSync(fp, JSON.stringify({ hr, day, table }, null, 2))
     console.log('expected done', fp, { hr: hr.length, day: day.length, table: table.length })

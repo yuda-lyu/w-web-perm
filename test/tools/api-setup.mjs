@@ -56,8 +56,6 @@ export const TOKEN_APP_DENY_N = '{token-for-app-deny-n}'      // → perm-run02 
 export const TOKEN_EXT_ROW = '{token-for-ext-row}'            // → perm-run02 外審 F1: 外部 id 'sso-ext-5'（對應 perm 外部列之 srcKey; 列由測試經 /syncAndReplaceTabs 建立）
 export const TOKEN_AS_EMAIL = '{token-for-app-email}'         // → perm-run02 外審 F1: 'app:key-email'、email 非空、isApp y、isAdmin y（嚴格系統服務形狀; 人造帶 email, 供停用列案例）
 export const TOKEN_AS_EMAIL_ALT = '{token-for-app-email-alt}' // → perm-run02 增量外審 G4: 嚴格系統服務形狀（app:key-email-alt）, email／name 同 perm 某停用列而主鍵不同（僅 mappingBy=email／name 以對應鍵命中）
-export const TOKEN_AS_GHOST = '{token-for-app-ghost}'       // → perm-run02 外審 F3: 系統服務用途 'app:key-ghost'（登錄近期系統服務用途 id）
-export const TOKEN_GHOST_USER = '{token-for-ghost-user}'      // → perm-run02 外審 F3: 一般 sso 系統管理者（email ghost@example.com）, 經 perm 列（主鍵 'app:key-ghost', mappingBy=email）通過驗證; srv.mjs 之 verifyClientUser 對該列等待約 2 秒
 export const TOKEN_AU_ADMIN = '{token-for-app-bind-admin}'    // → 使用者用途綁系統管理者（base seed admin 之實際資料 + isApp y）
 export const TOKEN_AU_MEMBER = '{token-for-app-bind-member}'  // → 使用者用途綁一般使用者（base seed peter 之實際資料 + isApp y）
 export const TOKEN_AU_DISABLED = '{token-for-app-bind-disabled}' // → 使用者用途綁定之使用者在 perm users 表但停用（列由測試自建; 上游 isAdmin y）

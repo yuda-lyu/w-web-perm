@@ -2,15 +2,16 @@
 //
 //受測: server/adminCheck.mjs(isSystemAppUser、isExtAdminUser)、server/keyCheck.mjs(countLoginRows)、server/WWebPerm.mjs(getExtUser／countPermRows／verifySystemApp／getAndVerifyAdminUser／getAndVerifyAppUser／requireAdmin／verifyConn／syncAndReplaceTabs 路由／四路由 routeResult).
 //述語(perm-run02 起 AT-001 加 app: 前綴、新增 AT-003、AT-S2／S8 改寫、新增 AT-S9):
-//  AT-001  isSystemAppUser(外部反查結果; 後台登入檢查、資料通道、requireAdmin 之「系統服務用途」嚴格認定的形狀部分): 僅「id 為以 'app:' 開頭之字串、isApp==='y'、isAdmin==='y'(自有屬性、嚴格相等)」為 true; 其餘一律 false(輸入空間見該案);
+//  AT-001  isSystemAppUser(外部反查結果; 系統服務用途於後台登入檢查、資料通道之等級): 僅「id 為以 'app:' 開頭之字串、isApp==='y'、isAdmin==='y'(自有屬性、嚴格相等)」為 true; 其餘一律 false(輸入空間見該案);
+//          isSystemAppId／isSystemApp(種類): 只看自有屬性 id 是否為以 'app:' 開頭之字串, 與 isApp、isAdmin、email、name 無關;
 //  AT-002  countLoginRows: 不論 isActive 計列數(停用之列也算在表中); 'id' 模式後台列對 id、外部列對 srcKey; 'email'／'name' 以該欄位; 對應值非空字串回 0;
 //  AT-003  isExtAdminUser(外部反查結果; 應用系統路由對「不在表」者之相容認定): 只看自有屬性 isAdmin==='y'(嚴格相等), 不要求 isApp、不要求 id 形狀;
-//  AT-S1   P-2: getAndVerifyAdminUser 只在「isSystemAppUser 且 countPermRows 為 0」時走系統服務用途(verifySystemApp), 其餘一律轉呼 getAndVerifyClientUser(adminOnly) 並共用同一次外部反查結果(userExt);
-//  AT-S2   P-1: getAndVerifyAppUser 在 perm 表者以 perm 列(isAdminRow)為準、不在表者以 isExtAdminUser 為準(perm-run02①: 不再用 isSystemAppUser); 先 verifyAppUser(userNoPermission)後等級(userNotAdmin); 部署方只收淺層副本, 回傳為交給部署方之前取得者;
+//  AT-S1   P-2: getAndVerifyAdminUser 先認定種類: isSystemApp 為真者一律走 verifySystemApp(不查 perm 表, 等級不足者於該處拒絕), 其餘轉呼 getAndVerifyClientUser(adminOnly) 並共用同一次外部反查結果(userExt);
+//  AT-S2   P-1: getAndVerifyAppUser 對系統服務用途不查 perm 表; 其餘在 perm 表者以 perm 列(isAdminRow)為準; 系統服務用途與不在表者以 isExtAdminUser 為準(perm-run02①: 不再用 isSystemAppUser); 先 verifyAppUser(userNoPermission)後等級(userNotAdmin); 部署方只收淺層副本, 回傳為交給部署方之前取得者;
 //  AT-S3   P-3: verifyConn 以 reBearerAuth 取 token(不得以固定長度截斷);
 //  AT-S4   P-5: /syncAndReplaceTabs 先 getAndVerifyAppUser 後讀 keyTable;
 //  AT-S4b  /syncAndReplaceTabs 之呼叫者驗證(verifySyncCaller): 無 token、反查結果非使用者物件、無執行身分者皆拒 tokenNoPermission 並各記一筆 srLog, console 只有形狀與遮罩後之權杖; 通過者回傳執行身分;
-//  AT-S5   requireAdmin: 在 perm 表者(不論 isActive)以該列為準; 不在表者須為 getUserIdByToken 登錄之系統服務用途 id; getUserIdByToken 只對 verifySystemApp 產生之物件登錄;
+//  AT-S5   requireAdmin: 由 getUserIdByToken 登錄之系統服務用途 id 不查 perm 表; 其餘一律以 perm 列為準, 並交回取鎖後再驗之函數; getUserIdByToken 只對 verifySystemApp 產生之物件登錄;
 //  AT-S6   R-ROUTE-MSG-01: 四條 hapi 路由皆經 routeResult, 不得再有 `r.msg = r.msg.message`;
 //  AT-S7   srv.mjs(範例部署): 轉傳 isApp, verifyClientUser／verifyAppUser 不以 isAdmin 判斷(P-7);
 //  AT-S8   系統服務用途之判準(isApp／isAdmin 比對)只在 adminCheck.mjs;
@@ -25,7 +26,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import getDiagShape from 'wsemi/src/getDiagShape.mjs'
 import maskDiagToken from 'wsemi/src/maskDiagToken.mjs'
-import { isSystemAppUser, isExtAdminUser } from '../server/adminCheck.mjs'
+import { isSystemAppId, isSystemApp, isSystemAppUser, isExtAdminUser } from '../server/adminCheck.mjs'
 import { countLoginRows } from '../server/keyCheck.mjs'
 import { stripLineComment, sourceLines } from './tools/srcScan.mjs'
 
@@ -89,6 +90,37 @@ describe('unit-appToken (應用系統 token 之判準與站點不變式, perm-ru
             arr.isApp = 'y'
             arr.isAdmin = 'y'
             A.equal(isSystemAppUser(arr), false, '陣列不算')
+        })
+
+        it('AT-001d 種類(isSystemAppId、isSystemApp)只看 id 是否以 app: 開頭: 與 isApp、isAdmin、email、name 之值無關', function() {
+            let ids = ['app:k', 'app:', 'x', '', ' ', 'App:k', 'APP:k', ' app:k', 'xapp:k', 'app', 'app-k', 'app：k', 0, null, undefined, true, {}, [], ['app:k'], new String('app:k')] //eslint-disable-line no-new-wrappers
+            let vals = ['y', 'n', '', null, undefined, 'no email']
+            let nTrue = 0
+            for (let id of ids) {
+                let expect = (typeof id === 'string' && id.startsWith('app:'))
+                A.equal(isSystemAppId(id), expect, JSON.stringify(id))
+                for (let isApp of vals) {
+                    for (let isAdmin of vals) {
+                        for (let v of vals) {
+                            let r = isSystemApp({ id, isApp, isAdmin, email: v, name: v })
+                            A.equal(r, expect, JSON.stringify({ id, isApp, isAdmin, v }))
+                            nTrue += r ? 1 : 0
+                        }
+                    }
+                }
+            }
+            A.equal(nTrue, 2 * 6 * 6 * 6, 'app:k、app: 兩個 id 之全部組合皆為系統服務用途, 其餘皆否')
+        })
+
+        it('AT-001e 種類: 缺 id／非物件／陣列／繼承屬性 → false; 種類為真而等級不足者 isSystemAppUser 為 false', function() {
+            for (let v of [null, undefined, 'app:k', 1, true, [], ['app:k'], () => true, {}, { isApp: 'y', isAdmin: 'y' }]) {
+                A.equal(isSystemApp(v), false, typeof v)
+            }
+            A.equal(isSystemApp(Object.create({ id: 'app:a' })), false, '繼承屬性不算')
+            A.equal(isSystemApp(Object.assign(['y'], { id: 'app:a' })), false, '陣列不算')
+            for (let u of [{ id: 'app:k' }, { id: 'app:k', isApp: 'y' }, { id: 'app:k', isAdmin: 'y' }, { id: 'app:k', isApp: 'n', isAdmin: 'y' }, { id: 'app:k', isApp: 'y', isAdmin: 'n' }]) {
+                A.deepEqual([isSystemApp(u), isSystemAppUser(u)], [true, false], JSON.stringify(u))
+            }
         })
     })
 
@@ -208,40 +240,48 @@ describe('unit-appToken (應用系統 token 之判準與站點不變式, perm-ru
     describe('站點不變式(AT-S*)', function() {
         let code = readCode('server/WWebPerm.mjs')
 
-        it('AT-S1 P-2: getAndVerifyAdminUser 只在 isSystemAppUser 且不在 perm 表時走系統服務用途, 外部反查結果共用', function() {
+        it('AT-S1 P-2: getAndVerifyAdminUser 先認定種類, 系統服務用途一律走 verifySystemApp 而不查 perm 表, 外部反查結果共用', function() {
             let body = takeBody(code, /let getAndVerifyAdminUser = async/)
             A.ok(body.includes("getExtUser(token, 'getTokenUser-error')"), '須先取外部反查結果(一次請求只呼叫一次部署方 getUserByToken)')
             //getExtUser 回淺層快照(部署方保留引用並於非同步等待期間改寫它不得影響判定; 外審 sol F05); countPermRows 之「在表」含外部 id 等於表中某列主鍵(外審 sol F03／F04)
             A.ok(/return \{ \.\.\.user \}/.test(takeBody(code, /let getExtUser = async/)), 'getExtUser 須回外部反查結果之淺層快照')
             let cp = takeBody(code, /let countPermRows = async/)
             A.ok(cp.includes('countLoginRows(woItems.users, mappingBy, get(userExt, mappingBy, \'\'))') && cp.includes("getGenUserByKV('id', userExt.id, false)"), 'countPermRows: 對應鍵對得到或外部 id 等於表中某列主鍵(不論 isActive)皆算在表')
-            A.ok(/isSystemAppUser\(userExt\) && \(await countPermRows\(userExt\)\) === 0/.test(body), '系統服務用途須同時要求 isSystemAppUser 與不在 perm 表(countPermRows 為 0)')
+            A.ok(/if \(isSystemApp\(userExt\)\) \{\s*return await verifySystemApp\(/.test(body), '種類(isSystemApp)為唯一條件, 為真者一律交 verifySystemApp')
+            A.ok(!/countPermRows|isSystemAppUser|woItems/.test(body), '不得以在表與否或等級決定是否走系統服務用途')
+            //getTokenUser: 系統服務用途先於欄位檢查與查表即拒(/api/getPerm 之固定鍵)
+            let tu = takeBody(code, /let getTokenUser = async/)
+            let iKind = tu.indexOf('if (isSystemApp(userSelf))')
+            A.ok(iKind > 0 && tu.indexOf('checkUser(userSelf)') > iKind && tu.indexOf('findLoginUsers(') > iKind, 'getTokenUser 須先認定種類, 後檢查欄位與查表')
             A.ok(body.includes("verifySystemApp(userExt, from, 'getAndVerifyAdminUser-error')"), '系統服務用途須經 verifySystemApp(部署方 verifyAppUser)')
             A.ok(/getAndVerifyClientUser\(token, from, \{ adminOnly: true, userExt \}\)/.test(body), '其餘一律轉呼 getAndVerifyClientUser(adminOnly) 並共用 userExt')
             //外部 getUserByToken 之呼叫點: getExtUser 內唯一一處
             A.equal(count(code, /\bgetUserByToken\(token\)/g), 1, 'getUserByToken(token) 呼叫點只有 getExtUser 一處')
-            //verifySystemApp: 部署方只收淺層副本, 身分物件於交給部署方之前建立, 通過後登錄
+            //verifySystemApp: 部署方只收淺層副本, 身分物件於交給部署方之前建立
             let vs = takeBody(code, /let verifySystemApp = async/)
             A.ok(vs.indexOf('let userUse') < vs.indexOf('verifyAppUser('), '身分物件須於交給部署方之前建立(檢查之值即使用之值)')
             A.ok(vs.includes('verifyAppUser({ ...userExt }, from)'), '部署方只收淺層副本')
             A.ok(vs.includes("isAdmin: 'y'") && vs.includes("isApp: 'y'"), '回傳身分物件固定 isAdmin／isApp 為 y')
-            A.ok(vs.includes('kpSystemAppUser.add(userUse)'), '通過後登錄(供 getUserIdByToken 辨識)')
+            A.ok(!/countPermRows|getGenUserByKV|getTokenUser|woItems/.test(vs), 'verifySystemApp 不查 perm 表')
+            let iLv = vs.indexOf('isSystemAppUser(userExt)')
+            A.ok(iLv > 0 && iLv < vs.indexOf('verifyAppUser(') && vs.includes('userNoPermission') && vs.indexOf('if (!isLevel)') > vs.indexOf('userNoPermission'), '等級於交給部署方之前判定, 拒絕鍵先 userNoPermission 後 userNotAdmin')
         })
 
-        it('AT-S2 P-1: getAndVerifyAppUser 在表者以 perm 列、不在表者以 isExtAdminUser(相容: 只看 isAdmin y, 不要求 isApp 與 app: 前綴); 先部署方後等級; 回傳為交給部署方之前取得者', function() {
+        it('AT-S2 P-1: getAndVerifyAppUser 對系統服務用途不查 perm 表; 其餘在表者以 perm 列、不在表者以 isExtAdminUser(相容: 只看 isAdmin y, 不要求 isApp 與 app: 前綴); 先部署方後等級; 回傳為交給部署方之前取得者', function() {
             let body = takeBody(code, /let getAndVerifyAppUser = async/)
             A.ok(body.includes("getExtUser(token, 'getAndVerifyAppUser-error')"))
-            A.ok(/\(await countPermRows\(user\)\) > 0/.test(body), '須先判斷是否在 perm 表')
+            A.ok(/if \(!isSystemApp\(user\) && \(await countPermRows\(user\)\) > 0\)/.test(body), '先認定種類(系統服務用途不查表), 其餘再判斷是否在 perm 表')
+            A.equal(count(body, /countPermRows\(|getTokenUser\(/g), 2, '查表只在上述條件內')
             A.ok(body.includes('getTokenUser(token, user)') && body.includes('isAdminRow(userPerm)'), '在表者以 getTokenUser 驗證後之 perm 列判定 isAdminRow')
-            A.ok(body.includes('isExtAdminUser(user)'), '不在表者以 isExtAdminUser 判定(perm-run02①)')
-            A.ok(!body.includes('isSystemAppUser'), '應用系統路由不得再用 isSystemAppUser(系統服務用途之嚴格認定只用於後台登入檢查、資料通道、requireAdmin)')
+            A.ok(body.includes('isExtAdminUser(user)'), '系統服務用途與不在表者以 isExtAdminUser 判定(perm-run02①)')
+            A.ok(!body.includes('isSystemAppUser'), '應用系統路由不得再用 isSystemAppUser(該等級只用於後台登入檢查與資料通道)')
             A.ok(!/\bisApp\b/.test(body), '應用系統路由之等級判定不得出現 isApp')
             let iUse = body.indexOf('let userUse = (userPerm !== null) ? { ...user, id: userPerm.id } : { ...user }') //在表者以 perm 列主鍵為執行身分(稽核欄), 不在表者為外部 id
             let iVerify = body.indexOf('verifyAppUser({ ...user }, from)')
             let iLevel = body.indexOf('if (!isLevel)')
             A.ok(iUse > 0 && iVerify > iUse && iLevel > iVerify, '次序: 取 userUse → verifyAppUser(淺層副本) → 等級檢查')
             A.ok(body.includes("msg: 'userNoPermission'") && body.includes("msg: 'userNotAdmin'"), '固定鍵 userNoPermission(部署方否決)、userNotAdmin(等級不足)')
-            A.ok(/return userUse\n/.test(body + '\n') && !/return user\n/.test(body + '\n'), '回傳 userUse(交給部署方之前取得者), 不回傳可能被改寫之 user')
+            A.ok(/return \{ user: userUse, isPermRow: userPerm !== null \}\n/.test(body + '\n') && !/return user\n/.test(body + '\n'), '回傳 userUse(交給部署方之前取得者), 不回傳可能被改寫之 user')
             //srLog 只記 from, 不記 token 與使用者資料
             let m = /srLog\.error\(\{ event: 'getAndVerifyAppUser-error', msg: 'userNotAdmin'[^}]*\}\)/.exec(body)
             A.ok(m && !/token|userId|email/.test(m[0]), '等級不足之 srLog 不得記 token 與使用者資料')
@@ -275,17 +315,17 @@ describe('unit-appToken (應用系統 token 之判準與站點不變式, perm-ru
         })
 
         //verifySyncCaller 以原始碼之原文執行(相依以替身給入): 後兩種拒絕於真後端須由部署方函數回傳異常物件才走得到, 故於此逐一驗
-        it('AT-S4b verifySyncCaller: 無 token、非使用者物件、無執行身分者拒 tokenNoPermission 並記一筆 srLog, console 只有形狀與遮罩後之權杖; 通過者回傳執行身分', async function() {
+        it('AT-S4b verifySyncCaller: 無 token、非使用者物件、無執行身分者拒 tokenNoPermission 並記一筆 srLog, console 只有形狀與遮罩後之權杖; 通過者回傳執行身分, 等級依使用者表之列判定者另回鎖內再驗之函數', async function() {
             let def = takeBody(code, /let verifySyncCaller = async \(req\) => \{/)
-            let build = new Function('get', 'isestr', 'iseobj', 'getDiagShape', 'maskDiagToken', 'console', 'srLog', 'getAndVerifyAppUser', `${def}\n}\nreturn verifySyncCaller`) //eslint-disable-line no-new-func
-            let run = async (query, user) => {
+            let build = new Function('get', 'isestr', 'iseobj', 'getDiagShape', 'maskDiagToken', 'console', 'srLog', 'getAndVerifyAppUser', 'checkAdminRow', `${def}\n}\nreturn verifySyncCaller`) //eslint-disable-line no-new-func
+            let run = async (query, user, isPermRow = false) => {
                 let outs = []
                 let logs = []
                 let calls = []
                 let f = build(get, isestr, iseobj, getDiagShape, maskDiagToken, { log: (...a) => outs.push(a) }, { error: (o) => logs.push(o) }, async (...a) => {
                     calls.push(a)
-                    return user
-                })
+                    return { user, isPermRow }
+                }, async (...a) => ['checkAdminRow', ...a])
                 let r = await f({ query }).then((v) => ({ ok: v }), (err) => ({ err }))
                 return { r, outs, logs, calls }
             }
@@ -326,22 +366,23 @@ describe('unit-appToken (應用系統 token 之判準與站點不變式, perm-ru
                 })
             }
             //通過者
-            A.deepEqual(await run({ token: TK }, { id: 'u1' }), { r: { ok: 'u1' }, outs: [], logs: [], calls: [[TK, 'syncAndReplaceTabs']] })
+            A.deepEqual(await run({ token: TK }, { id: 'u1' }), { r: { ok: { userId: 'u1', recheck: null } }, outs: [], logs: [], calls: [[TK, 'syncAndReplaceTabs']] })
+            let { ok } = (await run({ token: TK }, { id: 'u1' }, true)).r
+            A.equal(ok.userId, 'u1')
+            A.deepEqual(await ok.recheck(), ['checkAdminRow', 'u1', 'syncAndReplaceTabs', 'locked'])
         })
 
-        it('AT-S5 requireAdmin: 在表者(不論 isActive)以列為準, 不在表者須為已登錄之系統服務用途 id; 只對 verifySystemApp 產生之物件登錄', function() {
+        it('AT-S5 requireAdmin: 以 app: 開頭之執行身分不查 perm 表, 其餘一律以 perm 列為準並交回取鎖後再驗之函數; 主鍵以 app: 開頭之列不得登入, 故執行身分之字串足以分辨種類', function() {
             let body = takeBody(code, /let requireAdmin = async/)
-            A.ok(body.includes("getGenUserByKV('id', userId, false)"), '須不篩 isActive 讀取(停用之列也算在表中)')
-            A.ok(/\(u !== null\) \? isAdminRow\(u\) : isSystemAppIdRecent\(userId\)/.test(body), '在表以 isAdminRow, 不在表以近期登錄(TTL)')
-            A.ok(body.includes("Promise.reject('userNotAdmin')"))
-            let g = takeBody(code, /getUserIdByToken: async \(token\) => \{/, /\n        \},\n/)
-            A.ok(g.includes('kpSystemAppUser.has(user)') && g.includes('markSystemAppId(userId)'), 'getUserIdByToken 只對 verifySystemApp 產生之物件登錄')
-            A.equal(count(code, /markSystemAppId\(/g), 1, '登錄呼叫點只有 getUserIdByToken 一處')
-            A.ok(g.includes('clearSystemAppId(userId)'), '以 perm 列通過者須清除該 id 之近期登錄(perm-run02 外審 sol F3; 行為見 api-callerMatrix MX-M6)')
-            A.equal(count(code, /clearSystemAppId\(/g), 1, '清除呼叫點只有 getUserIdByToken 一處')
-            A.equal(count(code, /kpSystemAppIds\.set\(/g), 1, 'kpSystemAppIds 之寫入點只有 markSystemAppId 一處')
-            A.ok(code.includes('let SYSTEM_APP_TTL_MS = 60000') && /Date\.now\(\) - t <= SYSTEM_APP_TTL_MS/.test(code), '登錄須有 TTL(外審 sol F06: 不得永久登錄)')
-            A.equal(count(code, /kpSystemAppUser\.add\(/g), 1, 'kpSystemAppUser 登錄點只有 verifySystemApp 一處')
+            A.ok(/^[^\n]*\n\s*if \(isSystemAppId\(userId\)\) \{\s*return null\s*\}/.test(body), '第一步: 系統服務用途不查表即通過, 且不需再驗(回 null)')
+            A.ok(/await checkAdminRow\(userId, funcName\)\s*return \(\) => checkAdminRow\(userId, funcName, 'locked'\)/.test(body), '先驗一次, 再交回同一判準之函數供取鎖後再驗(R-ADMIN-RECHECK-01)')
+            let chk = takeBody(code, /let checkAdminRow = async/)
+            A.ok(chk.includes("isAdminRow(await getGenUserByKV('id', userId, false))"), '其餘: 不篩 isActive 讀取並以 isAdminRow 判定(停用、不存在者皆不符)')
+            A.ok(chk.includes("Promise.reject('userNotAdmin')"))
+            let tu = takeBody(code, /let getTokenUser = async/)
+            let i = tu.indexOf('isSystemAppId(userFind.id)')
+            A.ok(i > tu.indexOf('findLoginUsers(') && i < tu.lastIndexOf('return userFind'), '查得之列須先判主鍵才回傳(行為見 api-appIdentity AID-009)')
+            A.ok(!/kpSystemApp|new WeakSet|new Set\(\)/.test(code), '不另記身分種類(跨請求之登錄於並行時可互相覆蓋)')
         })
 
         it('AT-S6 R-ROUTE-MSG-01: 四條 hapi 路由皆經 routeResult, 不得再取 Error.message 原樣回傳', function() {

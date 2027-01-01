@@ -93,12 +93,14 @@ describe('unit-staEvent-golden', function() {
     })
 
 
-    //GOLD-002: staEventTable 與舊實作 expected 深比較 (窗邊界 ±1s、未來 30 分鐘 dh 取整為 0 仍計入之原語意)
+    //GOLD-002: staEventTable 與 expected 深比較 (各窗為剛好 N 小時, 見 gen-expected.mjs 之 genTable; 窗邊界前後 1 秒與恰滿者三列只計未滿者 1 列; 未來 30 分鐘 dh 取整為 0 仍計入之原語意)
     it('GOLD-002-staEventTable-deep-equal-legacy-expected', async function() {
         let table = await staEventTable({ fdLog, timeNow: FIXED })
         assert.deepStrictEqual(table, expected.table)
         let w24 = table.find((r) => r.event === 'win-24h')
-        assert.deepStrictEqual(w24, { event: 'win-24h', last1Day: 3, last8Hour: 0, last4Hour: 0, last1Hour: 0 })
+        assert.deepStrictEqual(w24, { event: 'win-24h', last1Day: 1, last8Hour: 0, last4Hour: 0, last1Hour: 0 })
+        let w1 = table.find((r) => r.event === 'win-1h')
+        assert.deepStrictEqual(w1, { event: 'win-1h', last1Day: 3, last8Hour: 3, last4Hour: 3, last1Hour: 1 })
         let f30 = table.find((r) => r.event === 'future-30m')
         assert.deepStrictEqual(f30, { event: 'future-30m', last1Day: 1, last8Hour: 1, last4Hour: 1, last1Hour: 1 })
     })

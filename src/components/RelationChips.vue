@@ -86,6 +86,7 @@ import get from 'lodash-es/get.js'
 import size from 'lodash-es/size.js'
 import filter from 'lodash-es/filter.js'
 import sum from 'lodash-es/sum.js'
+import replace from 'wsemi/src/replace.mjs'
 import domResize from 'w-component-vue/src/js/domResize.mjs'
 import WPopup from 'w-component-vue/src/components/WPopup.vue'
 import RelationChip from './RelationChip.vue'
@@ -194,8 +195,8 @@ export default {
         usePopupTitle: function() {
             let vo = this
             let t = vo.$t('chipsPopupTitle')
-            t = t.replace('{title}', vo.popupTitle)
-            t = t.replace('{n}', vo.n)
+            t = replace(t, '{title}', String(vo.popupTitle))
+            t = replace(t, '{n}', String(vo.n))
             return t
         },
 

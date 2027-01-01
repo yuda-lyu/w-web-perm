@@ -57,13 +57,13 @@ describe('unit-staEvent', function() {
 
         let now = ot()
 
-        //窗內 1h 前:7 天窗內, 且落在 staEventTable 之 1hr 窗邊界(dh=1) → 應計入全部四窗
+        //窗內 1h 前:7 天窗內, 且已滿 1 小時(dh=1) → 不在 staEventTable 之 1hr 窗, 計入其餘三窗
         writeHrLog(now.subtract(1, 'hour'), 'evWin1h', 1)
 
         //窗內 23h 前:7 天窗內, staEventTable 僅落在 24hr 窗(dh=23) → 僅計入 last1Day
         writeHrLog(now.subtract(23, 'hour'), 'evWin23h', 1)
 
-        //7 天窗內邊界 6 天前:寫 2 筆, 驗證計數與寫入筆數一致; 對 staEventTable 為 dh~144 > 24 → 不入表
+        //7 天窗內邊界 6 天前:寫 2 筆, 驗證計數與寫入筆數一致; 對 staEventTable 為 dh~144 → 不入表
         writeHrLog(now.subtract(6, 'day'), 'evBoundary6d', 2)
 
         //7 天窗外 20 天前:應被完全排除(filterVpfsByWindow 檔名層剔除 + per-line 窗判斷雙重擋下)
@@ -127,8 +127,8 @@ describe('unit-staEvent', function() {
 
     //UNIT-003:staEventTable 巢狀窗包含關係
     //  spec: staEventTable.mjs:61-73 巢狀窗 1hr⊂4hr⊂8hr⊂24hr 各自累計 → 對每 event 恒有 last1Hour≤last4Hour≤last8Hour≤last1Day;
-    //        :51-54 dh=now.diff(time,'hour'), dh>24 略過。
-    //        1h 前事件 dh=1 → 四窗皆計入; 23h 前事件 dh=23 → 僅 last1Day; 6 天前事件 dh>24 → 不入表。
+    //        dh=now.diff(time,'hour') 為取整後之經過小時數, 近 N 小時為 dh<N(往前推剛好 N 小時), dh>=24 略過。
+    //        1h 前事件 dh=1 → 1hr 窗以外三窗計入; 23h 前事件 dh=23 → 僅 last1Day; 6 天前事件 → 不入表。
     it('UNIT-003-staEventTable-nested-window-containment', async function() {
         let table = await staEventTable({ fdLog })
 
@@ -141,16 +141,16 @@ describe('unit-staEvent', function() {
             assert.strict.ok(row.last8Hour <= row.last1Day, `${row.event}: last8Hour ≤ last1Day`)
         }
 
-        //1h 前事件同時計入四窗(dh=1, staEventTable.mjs:62,65,68,71 之 dh<=24/8/4/1 皆真)
+        //1h 前事件已滿 1 小時: 不計入 1hr 窗, 計入其餘三窗
         let r1h = table.find((v) => v.event === 'evWin1h')
         assert.strict.ok(r1h, 'evWin1h 應出現在表中')
         assert.strict.deepEqual(
             { d: r1h.last1Day, h8: r1h.last8Hour, h4: r1h.last4Hour, h1: r1h.last1Hour },
-            { d: 1, h8: 1, h4: 1, h1: 1 },
-            'evWin1h 應計入全部四窗各 1 筆'
+            { d: 1, h8: 1, h4: 1, h1: 0 },
+            'evWin1h 應計入 1hr 窗以外之三窗各 1 筆'
         )
 
-        //23h 前事件僅計入 last1Day(dh=23 → 僅 dh<=24 為真)
+        //23h 前事件僅計入 last1Day(dh=23)
         let r23h = table.find((v) => v.event === 'evWin23h')
         assert.strict.ok(r23h, 'evWin23h 應出現在表中')
         assert.strict.deepEqual(
@@ -159,11 +159,55 @@ describe('unit-staEvent', function() {
             'evWin23h 應僅計入 last1Day'
         )
 
-        //6 天前事件超過 24hr 窗 → 不入表(staEventTable.mjs:52 dh>24 return)
+        //6 天前事件超過 24hr 窗 → 不入表
         assert.strict.ok(
             !table.some((v) => v.event === 'evBoundary6d'),
-            '6 天前事件(dh>24)不應出現在 staEventTable'
+            '6 天前事件不應出現在 staEventTable'
         )
+    })
+
+
+    //UNIT-007: 近 N 小時為往前推剛好 N 小時
+    //  spec: 流程_統計資訊事件展示.md〈事件統計表之計算〉: 每 10 分鐘 1 筆者, 近 1／4／8／24 小時應為 6／24／48／144 筆; 恰滿 N 小時者不計, 差 1 毫秒未滿者計入.
+    it('UNIT-007-staEventTable-window-is-exactly-n-hours', async function() {
+        let fd = path.join(fdTmp, 'fixture-window')
+        fs.rmSync(fd, { recursive: true, force: true })
+        fs.mkdirSync(fd, { recursive: true })
+        try {
+            for (let timeNow of [ot('2026-08-31T12:34:56.789').valueOf(), ot('2026-08-31T12:00:00.000').valueOf()]) {
+                let kpFile = {}
+                let put = (ms, event) => {
+                    let fn = ot(ms).format('YYYY-MM-DDTHH') + '.log'
+                    kpFile[fn] = (kpFile[fn] || '') + JSON.stringify({ time: ms, event }) + '\n'
+                }
+                for (let k = 0; k < 6 * 30; k++) {
+                    put(timeNow - k * 600000, 'per10min')
+                }
+                for (let h of [1, 4, 8, 24]) {
+                    put(timeNow - h * 3600000, `full${h}`)
+                    put(timeNow - h * 3600000 + 1, `less${h}`)
+                }
+                put(timeNow + 90 * 60000, 'ahead90m')
+                for (let fn of fs.readdirSync(fd)) {
+                    fs.unlinkSync(path.join(fd, fn))
+                }
+                for (let fn of Object.keys(kpFile)) {
+                    fs.writeFileSync(path.join(fd, fn), kpFile[fn])
+                }
+                let table = await staEventTable({ fdLog: fd, timeNow })
+                let of = (event) => {
+                    let r = table.find((v) => v.event === event)
+                    return r === undefined ? null : [r.last1Hour, r.last4Hour, r.last8Hour, r.last1Day]
+                }
+                assert.strict.deepEqual(of('per10min'), [6, 24, 48, 144])
+                assert.strict.deepEqual([of('full1'), of('full4'), of('full8'), of('full24')], [[0, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1], null])
+                assert.strict.deepEqual([of('less1'), of('less4'), of('less8'), of('less24')], [[1, 1, 1, 1], [0, 1, 1, 1], [0, 0, 1, 1], [0, 0, 0, 1]])
+                assert.strict.equal(of('ahead90m'), null, '時刻晚於目前逾 1 小時者不計')
+            }
+        }
+        finally {
+            fs.rmSync(fd, { recursive: true, force: true })
+        }
     })
 
 

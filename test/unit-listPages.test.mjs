@@ -12,6 +12,13 @@
 //LP-011: 所屬使用者、所屬群組對話框之列只含現有之名稱; 改為不使用者自其清單移除, 改為使用者加入
 //LP-012: LabelItem 未給標題樣式者為空物件
 //LP-013: showDialogFail 之回傳值: 使用者關閉對話框者為 false 且不提示, 其餘為 true 並提示一次
+//LP-014: 已顯示之表其資料變為 0 列時給空列之表格設定(給 null 時表格不更新而留著舊列)
+//LP-015: 兩個所屬對話框開框中來源表變為 0 列時亦同; 開框時即為 0 列者沒有表格設定
+//LP-016: 唯一一項之名稱原樣代入摘要文字(含 $&、$$ 等代換樣式與 {n}、{nms} 者亦同)
+//LP-017: 直接編輯器中名稱為空字串之列可刪除, 名稱非字串之勾選項略過
+//LP-018: 依主鍵移除勾選列; 無字串主鍵與查無之勾選項略過
+//LP-019: 兩個所屬對話框開框後其群組、權限被刪除者不存檔, 提示文字原樣代入名稱
+//LP-020: 關聯標籤浮層標題之欄名原樣代入, 數量為項數
 //跑法: npx mocha test/unit-listPages.test.mjs --timeout 30000
 import assert from 'assert/strict'
 import fs from 'fs'
@@ -321,6 +328,184 @@ describe('unit-listPages (四個清單頁元件之行為)', function() {
             assert.equal(r, want, String(err))
             assert.deepEqual(alerts, want ? [[failText, { type: 'error' }]] : [])
         }
+    })
+
+    //commitTable: 以推播之形式(整表新陣列)更新 store 之某表
+    let commitTable = (store, tableName, data) => store.commit(store.types.UpdateTableData, { tableName, data })
+
+    for (let [name, { table }] of Object.entries(PAGES)) {
+
+        it(`LP-014 ${name}: 已顯示之表其資料變為 0 列時改給空列之表格設定(舊列不殘留), 資料再出現時照常顯示`, async function() {
+            let { vm, alerts } = open(name, { [table]: [row(table, 'a1'), row(table, 'a2')] })
+            let { store } = kp[name]
+            await vm.$nextTick()
+            let bound = 0
+            vm.bindEditing = () => {
+                bound++
+            }
+            let push = async (ids) => {
+                commitTable(store, table, ids.map((id) => row(table, id)))
+                assert.equal(vm.changeParams, '')
+                await vm.$nextTick()
+                return vm.opt === null ? null : vm.opt.rows.map((r) => r.id)
+            }
+            assert.deepEqual(vm.opt.rows.map((r) => r.id), ['a1', 'a2'])
+            assert.deepEqual(await push([]), [], '給 null 時表格不更新而留著舊列')
+            assert.deepEqual(await push([]), [], '持續為 0 列者仍為空列')
+            assert.deepEqual(await push(['a3']), ['a3'])
+            assert.deepEqual([vm.isModified, alerts], [false, []])
+            assert.ok(bound >= 1, '前提: 表格設定重建後有重新綁定')
+        })
+
+        it(`LP-018 ${name}.deleteItems: 依主鍵移除勾選列並保留其餘列之次序; 無字串主鍵與查無之勾選項略過而不拋錯`, async function() {
+            let { vm, alerts } = open(name, { [table]: ['a1', 'a2', 'x', 'a3', 'a4'].map((id) => row(table, id)) })
+            vm.deleteItems([{ data: { id: 'a3' } }, { data: { id: '' } }, { data: {} }, {}, { data: { id: 5 } }, { data: null }, { data: { id: 'zz' } }, { data: { id: 'a1' } }, { data: { id: 'a1' } }])
+            await new Promise((resolve) => setTimeout(resolve, 5))
+            assert.deepEqual(vm.opt.rows.map((r) => r.id), ['a2', 'x', 'a4'])
+            assert.deepEqual([vm.isModified, vm.itemsCheck, alerts], [true, [], []])
+        })
+
+    }
+
+    for (let [name, table, holder, key] of [
+        ['VeGrupBlngUsers', 'grups', 'users', 'grup'],
+        ['VePemiBlngGrups', 'pemis', 'grups', 'pemi'],
+    ]) {
+        it(`LP-015 ${name}: 開框中來源表變為 0 列時改給空列之表格設定; 開框時即為 0 列者沒有表格設定`, async function() {
+            let { store, create } = await vueLoad(name)
+            commitTable(store, table, [row(table, 'a1')])
+            commitTable(store, holder, [row(holder, 'h1')])
+            let vm = create()
+            vms.push(vm)
+            vm.bindEditing = () => {}
+            let show = () => {
+                vm.show({ isEditable: true, [key]: row(table, 'a1') }).catch(() => {})
+            }
+            show()
+            assert.deepEqual(vm.opt.rows.map((r) => r.id), ['h1'])
+            commitTable(store, holder, [])
+            vm.rebuildDialog()
+            assert.ok(vm.opt !== null, '給 null 時表格不更新而留著舊列')
+            assert.deepEqual(vm.opt.rows, [])
+            vm.rebuildDialog()
+            assert.deepEqual(vm.opt.rows, [], '持續為 0 列者仍為空列')
+            commitTable(store, holder, [row(holder, 'h2')])
+            vm.rebuildDialog()
+            assert.deepEqual(vm.opt.rows.map((r) => r.id), ['h2'])
+            commitTable(store, holder, [])
+            show()
+            assert.equal(vm.opt, null, '重新開框為新的表格, 0 列者顯示無資料')
+        })
+    }
+
+    //LP-016: 名稱含 String.replace 之代換樣式、佔位符、空字串者
+    let oddNames = ['A$&B', 'a$$b', 'x$\'y', 'p$`q', '$1', '{n}', '{nms}', '<b>c</b>', '一般名稱']
+    let tplOf = (ks) => ({ $t: (k) => ks.includes(k) ? '{n}|{nms}' : k })
+
+    for (let [name, table, holder, col, belong, textKey] of [
+        ['LayoutContentGrups', 'grups', 'users', 'cgrups', 'belongUsers', 'grupBlngRnderUsers'],
+        ['LayoutContentPemis', 'pemis', 'grups', 'cpemis', 'belongGrups', 'pemiBlngRnderGrups'],
+    ]) {
+        it(`LP-016 ${name}.${belong}: 唯一所屬者之名稱原樣顯示(含代換樣式與佔位符者亦同)`, function() {
+            for (let s of oddNames) {
+                let { vm } = open(name, {
+                    [table]: [row(table, 'a1')],
+                    [holder]: [row(holder, 'h1', { name: s, [col]: JSON.stringify({ 'n-a1': on }) })],
+                }, tplOf([textKey]))
+                assert.deepEqual(vm.opt.rows.map((r) => r[belong]), [`1|(${s})`])
+            }
+        })
+    }
+
+    for (let [name, table, method, textKey, more] of [
+        ['LayoutContentGrups', 'pemis', 'getCpemisText', 'grupRnderCpemisHasNPermissions', []],
+        ['LayoutContentUsers', 'grups', 'getCgrupsText', 'userRnderCgrupsHasNGroups', [['', '1|("")']]],
+    ]) {
+        it(`LP-016 ${name}.${method}: 唯一啟用項之名稱原樣顯示(含代換樣式與佔位符者亦同)`, function() {
+            for (let [s, want] of [...oddNames.map((v) => [v, `1|(${v})`]), ...more]) {
+                let { vm } = open(name, { [table]: [row(table, 'a1', { name: s })] }, tplOf([textKey]))
+                assert.equal(vm[method](JSON.stringify({ [s]: on })), want)
+            }
+        })
+    }
+
+    for (let name of ['VeCgrups', 'VeCpemis']) {
+        it(`LP-017 ${name}.deleteItemsCheck: 名稱為空字串之勾選列可刪除; 名稱非字串之勾選項略過`, async function() {
+            let { create } = await vueLoad(name)
+            let vm = create()
+            vms.push(vm)
+            let run = (names, checked) => {
+                vm.opt = { rows: names.map((s) => ({ name: s })) }
+                vm.isModified = false
+                vm.itemsCheck = checked
+                vm.deleteItemsCheck()
+                return [vm.opt.rows.map((r) => r.name), vm.isModified, vm.itemsCheck]
+            }
+            assert.deepEqual(run(['', 'A', 'B'], [{ data: { name: '' } }]), [['A', 'B'], true, []])
+            assert.deepEqual(run(['', 'A', 'B'], [{ data: { name: 'B' } }, { data: { name: '' } }]), [['A'], true, []])
+            assert.deepEqual(run(['', 'A'], [{ data: {} }, {}, { data: { name: null } }, { data: { name: 5 } }])[0], ['', 'A'])
+            assert.deepEqual(run(['', 'A'], []), [['', 'A'], false, []], '未勾選者不動作')
+        })
+    }
+
+    it('LP-018 VeCrules.deleteItemsCheck: 依主鍵移除勾選列並保留其餘列之次序; 無字串主鍵與查無之勾選項略過而不拋錯', async function() {
+        let { create } = await vueLoad('VeCrules')
+        let vm = create()
+        vms.push(vm)
+        vm.opt = { rows: ['a1', 'a2', 'x', 'a3', 'a4'].map((id) => ({ id })) }
+        vm.itemsCheck = [{ data: { id: 'a3' } }, { data: { id: '' } }, { data: {} }, {}, { data: { id: 5 } }, { data: null }, { data: { id: 'zz' } }, { data: { id: 'a1' } }]
+        vm.deleteItemsCheck()
+        assert.deepEqual([vm.opt.rows, vm.isModified, vm.itemsCheck], [[{ id: 'a2' }, { id: 'x' }, { id: 'a4' }], true, []])
+    })
+
+    for (let [name, table, holder, key, textKey] of [
+        ['VeGrupBlngUsers', 'grups', 'users', 'grup', 'relSubjectChangedGrup'],
+        ['VePemiBlngGrups', 'pemis', 'grups', 'pemi', 'relSubjectChangedPemi'],
+    ]) {
+        it(`LP-019 ${name}.doSave: 開框後所屬之群組或權限已被刪除者不存檔, 提示文字原樣代入其名稱(取不到者為空字串), 提示框關閉後流程才結束`, async function() {
+            let { store, create } = await vueLoad(name)
+            for (let [s, bSubject] of [...oddNames.map((v) => [v, true]), ['', false]]) {
+                let r = row(table, 'a1', { name: s })
+                commitTable(store, table, [r])
+                commitTable(store, holder, [row(holder, 'h1')])
+                let msgs = []
+                let closes = [] //各提示框之關閉函數
+                let saved = 0
+                let vm = create({ $t: (k) => k === textKey ? '[{name}]' : k, $fapi: { updateUsers: () => saved++, updateGrups: () => saved++ } })
+                vms.push(vm)
+                vm.$dg = {
+                    showCheckYes: (msg) => {
+                        msgs.push(msg)
+                        return new Promise((resolve) => closes.push(resolve))
+                    },
+                }
+                vm.bindEditing = () => {}
+                vm.show({ isEditable: true, [key]: r }).catch(() => {})
+                commitTable(store, table, [])
+                if (!bSubject) {
+                    vm.subject = null
+                }
+                let bEnd = false
+                let pm = vm.doSave().then(() => {
+                    bEnd = true
+                })
+                await new Promise((resolve) => setImmediate(resolve))
+                assert.deepEqual([closes.length, bEnd], [1, false], '提示框未關閉前流程未結束(送出之占位不先釋放)')
+                closes[0]()
+                await pm
+                assert.deepEqual([msgs, saved], [[`[${s}]`], 0], s)
+            }
+        })
+    }
+
+    it('LP-020 RelationChips.usePopupTitle: 欄名原樣代入, 數量為項數', async function() {
+        let { create } = await vueLoad('RelationChips')
+        let vm = create({ $t: (k) => k === 'chipsPopupTitle' ? '{title}|{n}' : k })
+        vms.push(vm)
+        assert.equal(vm.usePopupTitle, '|0')
+        vm.popupTitle = 'A$&B'
+        vm.items = [{ name: 'g1' }, { name: 'g2' }]
+        assert.equal(vm.usePopupTitle, 'A$&B|2')
     })
 
 })

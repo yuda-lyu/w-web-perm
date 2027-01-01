@@ -44,7 +44,7 @@ describe('unit-accessTable (授權對照表與實際開放者逐一相符, R-ACC
             ['路由換驗證函數', edit('await getAndVerifyClientUser(token, \'getPerm\')', 'await getTokenUser(token)'), /路由 開放而對照表未列: .*"path":"\/api\/getPerm","gate":"public","guards":\[\]/],
             ['同步路由之驗證移除', edit('await getAndVerifyAppUser(token, \'syncAndReplaceTabs\')', '{}'), /路由 開放而對照表未列: .*"path":"\/syncAndReplaceTabs","gate":"public","guards":\[\]/],
             ['多一個函數', edit('        kpFunExt: {', '        kpFunExt: {\n            dropAll: async () => 1,'), /函數 開放而對照表未列: .*dropAll/],
-            ['寫入函數少一道檢查', edit('await requireAdmin(userId, \'updateGrups\')', ''), /函數 開放而對照表未列: .*"updateGrups","checks":\["requireEditable"\]/],
+            ['寫入函數少一道檢查', edit('let recheck = await requireAdmin(userId, \'updateGrups\')', 'let recheck = null'), /函數 開放而對照表未列: .*"updateGrups","checks":\["requireEditable"\]/],
             ['多一種表操作', edit('methodsExec: [\'select\'],', 'methodsExec: [\'select\', \'insert\'],'), /表操作 開放而對照表未列: users\.insert/],
             ['多公開一個系統函數', edit('sysFuncsPublic: [\'[sys:getFuncList]\'],', 'sysFuncsPublic: [\'[sys:getFuncList]\', \'[sys:polling]\'],'), /公開之系統函數 開放而對照表未列: \[sys:polling\]/],
             ['路由加在陣列以外', edit('    let tableNamesExec = keys(ds)\n', '    let tableNamesExec = keys(ds)\n    apis.push({})\n'), /陣列以外另行加路由 1 處/],

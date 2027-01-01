@@ -1,19 +1,19 @@
 //資料通道執行身分之完整驗證與寫入函數之角色檢查(perm-run03 範圍三、四; 真後端)。
-//規格: C:\opensrcOper\dspec\w-web呼叫者身分驗證.md 規則 4(執行身分須經完整驗證)、C2(函數層級角色); C:\opensrcOper\dspec\使用者身分驗證原則.md 二.2／二.4; 規則帳本 R-CALLER-ID-01。
+//規格: 跨套件規格〈w-web呼叫者身分驗證〉規則 4(執行身分須經完整驗證)、C2(函數層級角色)、〈使用者身分驗證原則〉二.2／二.4; 規則帳本 R-CALLER-ID-01。
 //
 //[G] getUserIdByToken(框架對本體 __sysToken__ 呼叫)與連線閘同等完整: 外部 getUserByToken → perm users 存在且 isActive='y' → 部署方 verifyClientUser; 任一關不過即 reject, 函數不執行(零寫入), 記 srLog 不回顯 token。
-//    標頭 token(連線閘)有效、本體 token 無效之輸入空間: {不在 perm users〔app 權杖〕、perm 內但被 verifyClientUser 拒〔isAdmin n〕、perm 內但已停用、getUserByToken 查無〔無效〕、
+//    標頭 token(連線閘)有效、本體 token 無效之輸入空間: {不在 perm users〔非應用系統金鑰之身分〕、應用系統金鑰之身分而等級不符〔isApp 未轉傳〕、perm 內但被 verifyClientUser 拒〔isAdmin n〕、perm 內但已停用、getUserByToken 查無〔無效〕、
 //    getUserByToken reject 上游原文、verifyClientUser 拋錯〔perm users 內有此列且啟用, 才走到驗證器〕、perm users 無此列〔admin2 尚未建立〕} × 被呼叫函數 {寫入 updateGrups、唯讀 getWebInfor}。
 //    兩 token 皆有效且為不同使用者時以本體 token 之使用者執行(稽核欄位為本體使用者)。mappingBy=email 時回傳 perm 內之 id(非外部 token 宣稱之 id)。
 //[A] requireAdmin: updateTargets／updatePemis／updateGrups／updateUsers 僅 perm users 表中有效且 isAdmin='y' 之使用者可呼叫; 通過部署方 verifyClientUser 之非系統管理者(TOKEN_MEMBER: srv.mjs 放行)
 //    零寫入; perm 為權威(token 宣稱 isAdmin 'n'、perm 列 'y' 者可呼叫); 系統管理者照常。
 //    〔perm-run01 更新(R-ADMIN-ONLY-01)〕資料通道的連線閘與執行身分已改為只限系統管理者(getAndVerifyAdminUser), 非系統管理者於連線閘即被拒(permission denied; 整個入口矩陣見 api-adminOnly),
-//    不會再走到 requireAdmin——requireAdmin 轉為縱深防禦(僅「連線後角色被降級」之競態可達, 黑箱測不到, 以 unit-adminOnlySite 之站點守護與變異驗證涵蓋); 本組 A1／A4／A5 改驗新的拒絕點。
-//跑法(需測試鎖): node C:/opensrcOper/tools/quiet-run.mjs --name tcid --lock --timeout 1800 -- npx mocha test/api-callerIdentity.test.mjs --timeout 300000
+//    不會再走到 requireAdmin——requireAdmin 轉為縱深防禦(僅「連線後或等鎖期間角色被降級」可達, 以 api-adminRecheck 之事件閘門與 unit-adminOnlySite 之站點守護涵蓋); 本組 A1／A4／A5 改驗新的拒絕點。
+//跑法(需測試鎖): node <主控根>/tools/quiet-run.mjs --name tcid --lock --timeout 1800 -- npx mocha test/api-callerIdentity.test.mjs --timeout 300000
 import assert from 'assert'
 import { assertPristineSeed } from './tools/baseSeed.mjs'
 import {
-    startApi, TOKEN_ADMIN, TOKEN_ADMIN2, TOKEN_MEMBER, TOKEN_PETER, TOKEN_NOFLAG, TOKEN_DENY, TOKEN_BAD, TOKEN_REJECT, TOKEN_VERIFY_THROW,
+    startApi, TOKEN_ADMIN, TOKEN_ADMIN2, TOKEN_MEMBER, TOKEN_PETER, TOKEN_NOFLAG, TOKEN_SSO_ADMIN, TOKEN_DENY, TOKEN_BAD, TOKEN_REJECT, TOKEN_VERIFY_THROW,
     callRpc, readTables, selectAllRows, purgeExternalRows, markSrLog, readSrLogSince,
 } from './tools/api-setup.mjs'
 import { restartBackend, genTempSettings, apiBaseUrl } from './tools/e2e-setup.mjs'
@@ -100,8 +100,9 @@ describe('api-callerIdentity (資料通道執行身分完整驗證＋寫入函�
         //標頭 token 有效(TOKEN_ADMIN, 過連線閘), 本體 token 為下列各種「無法通過完整驗證」者 → 函數不執行
         //預期之固定語系鍵由 getAndVerifyClientUser 之各關決定(見 server/WWebPerm.mjs getTokenUser／getAndVerifyClientUser)
         let bodyCases = [
-            //perm-run01 本輪(R-APP-TOKEN-01): 原用 TOKEN_APP(isApp 未轉傳)代表「不在 perm 表」; TOKEN_APP 現轉傳 isApp='y' 屬系統服務用途(可用系統管理者之服務, 見 api-callerMatrix), 故改用 TOKEN_NOFLAG(isApp 未轉傳, 視同非應用系統)
-            { title: '不在 perm users 表(外部 getUserByToken 有效、perm 無此列、isApp 未轉傳)', token: TOKEN_NOFLAG, key: 'cannotGetUserFromPerm' },
+            { title: '不在 perm users 表(外部 getUserByToken 有效、perm 無此列、非應用系統金鑰之身分)', token: TOKEN_SSO_ADMIN, key: 'cannotGetUserFromPerm' },
+            //R-APP-ID-01: id 以 app: 開頭者為應用系統金鑰之身分, 不查使用者表; isApp 未轉傳者等級不符(符合者可用系統管理者之服務, 見 api-callerMatrix、api-appIdentity)
+            { title: '應用系統金鑰之身分而等級不符(isApp 未轉傳)', token: TOKEN_NOFLAG, key: 'userNotAdmin' },
             //perm-run01 本輪(P-7): srv.mjs 之 verifyClientUser 不再以 isAdmin 否決, peter(一般使用者)通過部署方、由本套件以 userNotAdmin 拒絕; 部署方因非角色因素否決者另列下一案
             { title: 'perm 內有效使用者(一般使用者, isAdmin n)通過部署方但非系統管理者', token: TOKEN_PETER, key: 'userNotAdmin' },
             { title: 'perm 內有效之系統管理者但被部署方 verifyClientUser 因非角色因素否決(TOKEN_DENY)', token: TOKEN_DENY, key: 'userNoPermission', pre: async () => addUsers([userRow('id-for-deny', 'deny', 'y', 'y', { email: 'deny@example.com' })]) },

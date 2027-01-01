@@ -3,10 +3,11 @@
 //只供 gen-expected.mjs 使用; 測試檔本身不用假時鐘 (改以 opt.timeNow 注入)
 let FIXED = process.env.FAKE_NOW ? Number(process.env.FAKE_NOW) : 1788150896789 //預設 2026-08-31 12:34:56.789 (+08:00)
 let RealDate = Date
+let now = () => FIXED + (globalThis.fakeDateShiftMs || 0) //fakeDateShiftMs: 由 gen-expected.mjs 於產 table 時暫時設定, 見該檔 genTable
 class FakeDate extends RealDate {
     constructor(...args) {
         if (args.length === 0) {
-            super(FIXED)
+            super(now())
         }
         else {
             super(...args)
@@ -14,7 +15,7 @@ class FakeDate extends RealDate {
     }
 
     static now() {
-        return FIXED
+        return now()
     }
 }
 globalThis.Date = FakeDate

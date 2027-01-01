@@ -1,4 +1,5 @@
 import iseobj from 'wsemi/src/iseobj.mjs'
+import { isSystemAppId } from './adminCheck.mjs'
 import findTouchedDup from '../src/js/findTouchedDup.mjs' //判準單一擁有者在 src/js(前端清單頁共用), 本檔轉出供 procCore.mjs 與測試沿用既有匯入路徑
 
 
@@ -138,6 +139,32 @@ function withTabLocks(lockTabs, keyTables, fn, held = []) {
 
 
 /**
+ * 於持有本表鎖之下, 取齊引用端表之鎖與 users 表之鎖後再驗操作者, 才執行寫入 fn(規則帳本 R-ADMIN-RECHECK-01; 後台整表寫入與外部同步共用)
+ *
+ * 改變操作者列之入口(後台存 users、外部同步 users)皆須持 users 表鎖, 故再驗至寫入完成之間操作者之列不會改變; users 為取鎖階層之最高階, 恆於最內層取得而不成環(R-WRITE-LOCK-02).
+ * 本表即 users 者已持該鎖, 且呼叫端於取得本表鎖後已再驗, 其後未再等鎖, 故不重驗.
+ *
+ * @param {Function} lockTabs 輸入 w-serv-orm 實例之 withTabLocks(tableNames, fn)
+ * @param {Object} p 輸入參數物件
+ * @param {String} p.keyTable 輸入本表名, 呼叫端已持有其鎖
+ * @param {String|null} p.holder 輸入引用端表名, 沒有引用連帶者為 null
+ * @param {Function|null} p.recheck 輸入再驗操作者之函數, 不符時由其 reject; null 為不再驗, 亦不取 users 表之鎖
+ * @param {Function} fn 輸入寫入函數
+ * @returns {Promise} 回傳 fn 之結果
+ */
+async function withWriteLock(lockTabs, { keyTable, holder, recheck }, fn) {
+    let needUsers = recheck !== null && keyTable !== 'users'
+    let ts = [...(holder !== null ? [holder] : []), ...(needUsers ? ['users'] : [])]
+    return await withTabLocks(lockTabs, ts, async () => {
+        if (needUsers) {
+            await recheck()
+        }
+        return await fn()
+    }, [keyTable])
+}
+
+
+/**
  * 使用者對應鍵(mappingBy)所指之 users 欄位: 'email'／'name' 回該欄位名, 其餘(含預設 'id')回 null(不另檢查: id 為主鍵, 既有 idOtherFrom 已涵蓋跨 from)
  */
 function mapKeyOf(mappingBy) {
@@ -172,8 +199,9 @@ function checkMapKeyBatch(rows, mappingBy) {
 
 
 /**
- * 後台整表寫入 users 之 email／對應鍵檢查(R-PRINCIPLE-00 適用表 h, 規則帳本 R-MAPKEY-03; 遭遇衝突就收嚴, 但歷史資料不得使所有存檔失敗, 只擋「本次造成或觸及」者):
+ * 後台整表寫入 users 之主鍵／email／對應鍵檢查(R-PRINCIPLE-00 適用表 h, 規則帳本 R-MAPKEY-03、R-APP-ID-01; 遭遇衝突就收嚴, 但歷史資料不得使所有存檔失敗, 只擋「本次造成或觸及」者):
  *
+ *  ⓪ 主鍵 id 不得為系統服務用途專用之 id(adminCheck.isSystemAppId: 以 'app:' 開頭); 只檢查新增列(庫內無同 id 者), 庫內既有之此類列原樣送回不拒(修改主鍵即刪舊列加新列, 新列受檢).
  *  ① 一般 email(任何 mappingBy, 全表含停用列): 須為非空字串(僅檢查「新增列」與「email 值與庫內同 id 列不同的列」, 歷史既有之空／非字串原樣送回不拒),
  *     且不得與他列重複(判準 findTouchedDup, 歷史既有重複原樣送回不拒).
  *  ② 對應鍵(mappingBy 為 'email'／'name' 時, 與外部同步 F-14 同口徑): 兩側先過濾成 isActive==='y' 之列再比;
@@ -182,7 +210,7 @@ function checkMapKeyBatch(rows, mappingBy) {
  *     mappingBy 為 'id'(預設)不做②, 故 name 不檢查; mappingBy 為 'email' 時 ① 已涵蓋 active 列之 email, ② 另補「停用列改為啟用」之情形.
  *
  * 錯誤鍵沿用 saveRowFieldInvalid(空／非字串)與 saveRowFieldDuplicate(重複); reason 供 srLog 區分來源(不含欄位值: email／name 為個資).
- * 次序: 先 ① 後 ②; 同一階段內空值與重複取列索引較小者(與修正前 ckKey 逐列掃描之次序一致).
+ * 次序: 先 ⓪ 再 ① 後 ②; 同一階段內空值與重複取列索引較小者(與修正前 ckKey 逐列掃描之次序一致).
  *
  * @param {Array} rowsNew 送入之整表(已 ltdtmapping、id 數字轉字串)
  * @param {Array} rowsOld 庫內現有全部列(select 結果)
@@ -229,6 +257,13 @@ function checkUsersWrite(rowsNew, rowsOld, mappingBy) {
             field: key,
             k: idxMap[isBad ? kBad : kDup],
         }
+    }
+
+    //⓪ 主鍵: 新增列不得用系統服務用途專用之 id
+    let idsOld = new Set(listOld.map((r) => r.id))
+    let kApp = rowsNew.findIndex((r) => isObj(r) && isSystemAppId(r.id) && !idsOld.has(r.id))
+    if (kApp >= 0) {
+        return { key: 'saveRowFieldInvalid', reason: 'idReserved', field: 'id', k: kApp }
     }
 
     //① 一般 email
@@ -331,9 +366,9 @@ async function findLoginUsers(tabUsers, mappingBy, vSelf) {
 
 
 /**
- * 外部身分在 perm users 表中對得到幾列(不論 isActive; perm-run01 本輪 R-APP-TOKEN-01): 供「不在 perm users 表者才可能是系統服務用途之應用系統 token」之判斷.
+ * 外部身分在 perm users 表中對得到幾列(不論 isActive; perm-run01 本輪 R-APP-TOKEN-01): 供應用系統路由對非系統服務用途之呼叫者判斷「在表(以該列為準)或不在表(只看反查之 isAdmin)」; 系統服務用途不查使用者表, 不呼叫本函數.
  * 對應規則與 findLoginUsers 同(mappingBy 為 'email'／'name' 以該欄位查; 其餘〔含預設 'id'〕後台列對 id、外部列對 srcKey, 以 loginIdOf 複判), 差別只在不帶 isActive:
- * 停用之列也算「在表中」——使用者用途之應用系統 token 綁定之使用者在 perm 被停用時, 不得因此被當成「不在表」而落入系統服務用途.
+ * 停用之列也算「在表中」——使用者用途之應用系統 token 綁定之使用者在 perm 被停用時, 不得因此被當成「不在表」而只看反查之 isAdmin.
  * ORM 讀取失敗原樣拋出(不吞成 0 筆; 呼叫端 fail-closed).
  *
  * @param {Object} tabUsers 輸入 users 表之 ORM 物件(select)
@@ -437,4 +472,4 @@ function findLoginIdClash(rowsAfter, isTouched) {
 }
 
 
-export { findDupIndex, hasDupKey, findKeyOtherFrom, findTouchedDup, withTabLocks, mapKeyOf, checkMapKeyBatch, checkUsersWrite, pickUniqueUser, loginIdOf, findLoginUsers, countLoginRows, findLoginIdClash, findLoginIdClashDetail }
+export { findDupIndex, hasDupKey, findKeyOtherFrom, findTouchedDup, withTabLocks, withWriteLock, mapKeyOf, checkMapKeyBatch, checkUsersWrite, pickUniqueUser, loginIdOf, findLoginUsers, countLoginRows, findLoginIdClash, findLoginIdClashDetail }

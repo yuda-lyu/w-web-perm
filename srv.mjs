@@ -131,12 +131,6 @@ let getUserByToken = async (token) => {
         if (token === '{token-for-app-email-alt}') { //嚴格系統服務形狀(id 'app:key-email-alt'、isApp y、isAdmin y)，但 email／name 與 perm 某停用列相同而主鍵不同(perm-run02 外審 sol 增量輪 G4): 只能靠 email／name 對應鍵命中該列(僅 mappingBy 為 email／name 之測試設定)
             return { id: 'app:key-email-alt', name: 'key-email2', email: 'key-email2@example.com', isAdmin: 'y', isApp: 'y' }
         }
-        if (token === '{token-for-app-ghost}') { //系統服務用途(perm-run02 外審 sol F3): 先以此權杖登錄近期系統服務用途 id 'app:key-ghost'
-            return { id: 'app:key-ghost', name: 'key-ghost', email: '', isAdmin: 'y', isApp: 'y' }
-        }
-        if (token === '{token-for-ghost-user}') { //一般 sso 系統管理者(perm-run02 外審 sol F3): email 對應 perm 列(主鍵恰為 'app:key-ghost'; 僅 mappingBy='email' 之測試設定), 經該列通過驗證後該列被刪
-            return { id: 'sso-ghost-1', name: 'ghost', email: 'ghost@example.com', isAdmin: 'y' }
-        }
         if (token === '{token-for-app-bind-sso}') { //使用者用途(AU)綁定「不在 perm users 表之 sso 系統管理者」(perm-run02): 反查回該使用者實際資料(id 非 'app:' 開頭)＋isApp='y', isAdmin='y'; 不是系統服務用途(須 id 以 'app:' 開頭)
             return { id: 'sso-admin-77', name: 'sso-admin', email: 'sso-admin@example.com', isAdmin: 'y', isApp: 'y' }
         }
@@ -186,9 +180,6 @@ let verifyClientUser = (user, from) => {
     }
     if (process.env.NODE_ENV !== 'production' && user.id === 'id-for-slow') { //測試用: 見 '{token-for-slow}'——async 放行並等待約 1.5 秒
         return new Promise((resolve) => setTimeout(() => resolve(true), 1500))
-    }
-    if (process.env.NODE_ENV !== 'production' && user.id === 'app:key-ghost') { //測試用: 見 '{token-for-ghost-user}'——perm 列主鍵恰為 'app:key-ghost' 之使用者通過驗證前先等待約 4 秒(讓測試在等待期間刪列, 固定競態窗口; 外審 sol 增量輪 G3: 窗口放寬使慢速環境不致 flake; 系統服務用途 AS 不經本函數)
-        return new Promise((resolve) => setTimeout(() => resolve(true), 4000))
     }
     if (process.env.NODE_ENV !== 'production' && user.id === 'id-for-deny') { //測試用: 見 '{token-for-deny}'——部署方因非角色因素否決(例如來源網段不符)
         return false

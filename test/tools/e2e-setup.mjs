@@ -224,7 +224,8 @@ export async function startServersOnce(opts = {}) {
     if (!distChecked && !backendOnly) {
         //以 apiBaseUrl 開頁之案例(e2e-init 等)讀已建置之 dist/, dist/ 舊於 src/ 時印告警(不擋); 要驗現行 src/ 之正式建置者見 test/tools/swapDist.mjs
         distChecked = true
-        warnDistStale({ projRoot, srcDirs: ['src'], distDir: 'dist' })
+        //dist/index.html 由後端啟動時產生, 必比 src/ 新, 不排除即永遠判為未過舊
+        warnDistStale({ projRoot, srcDirs: ['src', 'public'], distDir: 'dist', ignore: [/^dist\/index\.(html|tmp)$/] })
     }
     await services.startServersOnce({ only: backendOnly ? ['backend'] : null })
     if (!backendOnly) {

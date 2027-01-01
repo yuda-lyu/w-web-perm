@@ -293,6 +293,7 @@ import JSON5 from 'json5'
 import get from 'lodash-es/get.js'
 import set from 'lodash-es/set.js'
 import each from 'lodash-es/each.js'
+import map from 'lodash-es/map.js'
 import size from 'lodash-es/size.js'
 import filter from 'lodash-es/filter.js'
 import sortBy from 'lodash-es/sortBy.js'
@@ -301,6 +302,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isEmail from 'wsemi/src/isEmail.mjs'
 import arrPull from 'wsemi/src/arrPull.mjs'
+import ltdtpull from 'wsemi/src/ltdtpull.mjs'
 import eachOwn from '../js/eachOwn.mjs'
 import cvKpToObj from '../js/cvKpToObj.mjs'
 import { getRefWarns, getRefWarnText, fmtWarn } from '../js/getAuthWarn.mjs'
@@ -424,6 +426,8 @@ export default {
         this.syncMark = { refs: null, editable: undefined, dirty: false, baseline: [], tick: 0 }
         //saveMark(非響應式, 同 syncMark 之理由): saving 為「自己之存檔請求進行中」(送出前設真, 回應〔成功或失敗〕一到歸零)——此期間伺服端寫入所致之推播若先於回應抵達, 不是他人更新(planDraftSync 回 'keepQuiet': 保留草稿但不顯示過期橫幅; run12)
         this.saveMark = { saving: false }
+        //isTableGiven(非響應式, 同 syncMark 之理由): 是否已給過表格設定(見 genOpt)
+        this.isTableGiven = false
         //refPicks(非響應式): 草稿內「使用者在編輯器選取的啟用引用項(群組名稱) → 選取當時對應之群組 id 陣列」(src/js/refIdentity.mjs; R-REF-IDENTITY-01), 存檔時據以組引用身分宣告 opt.refs; 重建草稿時歸零
         this.refPicks = new Map()
     },
@@ -841,7 +845,10 @@ export default {
 
             //opt
             let opt = null
-            if (size(items) > 0) {
+            if (size(items) > 0 || vo.isTableGiven) { //已給過表格設定而資料變為 0 列者須給空列: 給 null 時表格不更新, 舊列殘留於畫面
+
+                //isTableGiven
+                vo.isTableGiven = true
 
                 //ks
                 let ks = vo.tabKeys
@@ -1264,18 +1271,9 @@ export default {
             //cloneDeep
             rows = cloneDeep(rows)
 
-            //filter
-            each(itemsDel, (v) => {
-                // console.log('v', v)
-                let id = get(v, 'data.id', '')
-                if (!isestr(id)) {
-                    console.log(`invalid id`)
-                    return true //跳出換下一個
-                }
-                rows = filter(rows, (vv) => {
-                    return vv.id !== id
-                })
-            })
+            //ltdtpull, 無字串主鍵之勾選項先濾除(其要求各列皆有有效主鍵, 否則拋錯)
+            let rowsDel = filter(map(itemsDel, (v) => ({ id: get(v, 'data.id', '') })), (v) => isestr(v.id))
+            rows = ltdtpull(rows, rowsDel, 'id')
 
             //clear
             vo.itemsCheck = []
@@ -1323,13 +1321,8 @@ export default {
             let t = vo.$t('userRnderCgrupsHasNGroups')
             let n = size(vs)
             if (n > 0) {
-                t = t.replace('{n}', n)
-                if (n === 1) {
-                    t = t.replace('{nms}', `(${vs[0] === '' ? '""' : vs[0]})`) //空字串名稱(R-PRINCIPLE-00 f 照原樣保留)顯示為 "", 否則括號內看不到而像是消失
-                }
-                else {
-                    t = t.replace('{nms}', '')
-                }
+                //名稱以字面代入: 含 $&、$$ 等字樣者不展開, 含 {nms} 等字樣者不再解析; 空字串名稱(R-PRINCIPLE-00 f 照原樣保留)顯示為 "", 否則括號內看不到而像是消失
+                t = fmtVars(t, { n, nms: n === 1 ? `(${vs[0] === '' ? '""' : vs[0]})` : '' })
                 cgrupsText = t
             }
 

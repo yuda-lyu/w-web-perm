@@ -168,6 +168,7 @@ import genPm from 'wsemi/src/genPm.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import ltdtpull from 'wsemi/src/ltdtpull.mjs'
 import getOwn from '../js/getOwn.mjs'
 import getDiagShape from 'wsemi/src/getDiagShape.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
@@ -466,18 +467,9 @@ export default {
             //cloneDeep
             rows = cloneDeep(rows)
 
-            //filter
-            each(vo.itemsCheck, (v) => {
-                // console.log('v', v)
-                let id = get(v, 'data.id', '')
-                if (!isestr(id)) {
-                    console.log(`invalid id`)
-                    return true //跳出換下一個
-                }
-                rows = filter(rows, (vv) => {
-                    return vv.id !== id
-                })
-            })
+            //ltdtpull, 無字串主鍵之勾選項先濾除(其要求各列皆有有效主鍵, 否則拋錯)
+            let rowsDel = filter(map(vo.itemsCheck, (v) => ({ id: get(v, 'data.id', '') })), (v) => isestr(v.id))
+            rows = ltdtpull(rows, rowsDel, 'id')
 
             //clear
             vo.itemsCheck = []

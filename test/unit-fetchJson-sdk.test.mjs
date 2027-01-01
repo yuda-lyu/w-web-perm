@@ -89,6 +89,42 @@ describe('unit-fetchJson-sdk', function() {
     it('FJ-004-fetchJson-unreachable-rejects-request', async function() {
         await assert.rejects(() => fetchJson('http://127.0.0.1:1/x'), (e) => e.kind === 'request' && e.status === 0)
     })
+    it('FJ-017 fetch 之錯誤值讀取即拋錯(存取器拋錯、已撤銷之 Proxy、巢狀 cause 亦然)者, 仍 reject { kind, status, message }, 且不含所拋例外之內容', async function() {
+        let boom = () => {
+            throw new Error('SECRET-IN-GETTER')
+        }
+        let getter = (k, more = {}) => Object.defineProperty({ ...more }, k, { get: boom, enumerable: true })
+        let revoked = () => {
+            let r = Proxy.revocable({}, {})
+            r.revoke()
+            return r.proxy
+        }
+        let cases = [
+            ['name 拋錯', getter('name', { code: 'ECONNRESET' }), 'Error ECONNRESET'],
+            ['code 拋錯', getter('code', { name: 'TypeError' }), 'TypeError'],
+            ['code 拋錯而 cause.code 有值', getter('code', { name: 'TypeError', cause: { code: 'ECONNREFUSED' } }), 'TypeError ECONNREFUSED'],
+            ['cause 拋錯', getter('cause', { name: 'TypeError', code: 'ECONNRESET' }), 'TypeError ECONNRESET'],
+            ['cause.code 拋錯', { name: 'TypeError', cause: getter('code') }, 'TypeError'],
+            ['cause 為已撤銷之 Proxy', { name: 'TypeError', cause: revoked() }, 'TypeError'],
+            ['本身為已撤銷之 Proxy', revoked(), 'Error'],
+            ['undefined', undefined, 'Error'],
+        ]
+        let fetchOrig = globalThis.fetch
+        try {
+            for (let [title, err, want] of cases) {
+                globalThis.fetch = () => Promise.reject(err)
+                let got = await fetchJson('http://127.0.0.1:1/x').then(() => ['resolved'], (e) => ['rejected', e])
+                assert.strict.equal(got[0], 'rejected', title)
+                assert.strict.deepEqual(Object.keys(got[1]).sort(), ['kind', 'message', 'status'], title)
+                assert.strict.deepEqual([got[1].kind, got[1].status], ['request', 0], title)
+                assert.strict.ok(got[1].message.includes(want), `${title}: ${got[1].message}`)
+                assert.strict.ok(!got[1].message.includes('SECRET'), title)
+            }
+        }
+        finally {
+            globalThis.fetch = fetchOrig
+        }
+    })
 
     //getPerm: 對齊 axios 時期 reject key
     it('FJ-010-getPerm-keys', async function() {

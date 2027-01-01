@@ -6,15 +6,26 @@ let reName = /^[A-Za-z]{1,40}$/
 let reCode = /^[A-Z][A-Z0-9_]{1,40}$/
 
 
+//readErr: 讀取錯誤值之某欄; 存取器拋錯或錯誤值為已撤銷之 Proxy 者視為沒有該欄(否則 fetchJson 會 reject 該例外, 而非 { kind, status, message })
+function readErr(err, key) {
+    try {
+        return get(err, key)
+    }
+    catch (e) {
+        return undefined
+    }
+}
+
+
 //errDesc: 例外只取名稱(與代碼形狀之 cause.code / code), 不取 message(spec/設計要點與取捨.md ADR-023)
 //why: fetch 例外之 message 可能含完整網址('Failed to parse URL from <url>'、'Request cannot be constructed from a URL that includes credentials: <url>'),
 //而網址常帶權杖(?token=); JSON 解析錯誤之 message 夾帶回應本體片段. reject 物件會經 perm.conn / provideTabs 交給呼叫端與其 log
 function errDesc(err) {
-    let name = get(err, 'name')
+    let name = readErr(err, 'name')
     let s = (isestr(name) && reName.test(name)) ? name : 'Error'
-    let code = get(err, 'cause.code')
+    let code = readErr(err, 'cause.code')
     if (!(isestr(code) && reCode.test(code))) {
-        code = get(err, 'code')
+        code = readErr(err, 'code')
     }
     if (isestr(code) && reCode.test(code)) {
         s += ` ${code}`

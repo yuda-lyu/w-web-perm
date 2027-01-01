@@ -1,4 +1,4 @@
-//起停 test/tools/routeChild.mjs 之獨立後端, 並提供打 API、讀 srLog、以 IPC 指定注入函數回傳之函數(供 api-accessRoute、api-editModeSave 使用).
+//起停 test/tools/routeChild.mjs 之獨立後端, 並提供打 API、讀 srLog、以 IPC 指定注入函數回傳之函數(供 api-accessRoute、api-editModeSave、api-appIdentity、api-adminRecheck、api-injectReturn 使用).
 //資料庫、log 與目前目錄皆在 test/_tmp/<name>/ 之下, 不寫專案之 ./logs、開發資料庫與 dist/
 import fs from 'fs'
 import path from 'path'
@@ -15,6 +15,10 @@ let sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 //rmDir: 刪除暫存夾(上一輪之子行程剛結束時 Windows 上可能暫時占用, 以 fs.rmSync 之重試處理)
 let rmDir = (fd) => fs.rmSync(fd, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 })
+
+
+//tokenOf: 使 getUserByToken 反查得指定物件之權杖(見 routeChild.mjs)
+let tokenOf = (user) => `ext-${Buffer.from(JSON.stringify(user), 'utf8').toString('base64url')}`
 
 
 /**
@@ -174,4 +178,4 @@ async function startRouteBackend(name, port, opt = {}, prepare = () => {}) {
 }
 
 
-export { startRouteBackend }
+export { startRouteBackend, tokenOf }

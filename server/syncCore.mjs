@@ -9,7 +9,8 @@ import ds from '../src/schema/index.mjs'
 import validateRowsBeforeWrite, { maxIdBytes } from './validateRows.mjs'
 import planRefChanges, { REF_OF, diffRefTargets } from '../src/js/refCascade.mjs'
 import { SERVER_FIELDS } from '../src/js/externalRows.mjs'
-import { findDupIndex, findKeyOtherFrom, withTabLocks, mapKeyOf, checkMapKeyBatch, findLoginIdClashDetail } from './keyCheck.mjs'
+import { findDupIndex, findKeyOtherFrom, withTabLocks, withWriteLock, mapKeyOf, checkMapKeyBatch, findLoginIdClashDetail } from './keyCheck.mjs'
+import { isSystemAppId } from './adminCheck.mjs'
 import { checkCascadePlan, writeWithCascade } from './cascadeWrite.mjs'
 import getSaveFail from './getSaveFail.mjs'
 import { markHasKey, keepAssignOnMissing, keepAssignByEntity, countSrcKeyRenumber } from './syncKeep.mjs'
@@ -68,7 +69,7 @@ let KEY_ASSIGN = { users: 'cgrups', grups: 'cpemis', pemis: 'crules', targets: n
  * @param {Object} p.srLog 輸入 srLog
  * @param {String} [p.mappingBy='id'] 輸入使用者對應鍵('id'｜'email'｜'name')
  * @param {Boolean} [p.cascadeRename=true] 輸入改名是否連帶更新引用
- * @returns {Object} 回傳 { syncAndReplaceTabs(userId, inp, keyTable), getSyncWarns() }
+ * @returns {Object} 回傳 { syncAndReplaceTabs(userId, inp, keyTable, optSrv), getSyncWarns() }
  */
 //srLog: 只寫欄位名、列號、筆數、固定詞彙與 getDiagBriefErr 摘要, 不寫資料值與 ORM 錯誤原文; 請求本文之來源名稱 from 單行化並限長(logText)後才寫(跨套件規格〈診斷輸出與遮罩〉D6, R-LOG-01)
 function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascadeRename = true }) {
@@ -91,12 +92,20 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
     let getSyncWarns = () => [...kpSyncWarn.values()]
 
 
-    //syncAndReplaceTabs
-    let syncAndReplaceTabs = async (userId, inp, keyTable) => {
+    //syncAndReplaceTabs, optSrv 為伺服端設定(WWebPerm 組入, 不取自請求): recheck 為鎖內再驗呼叫者等級之函數(R-ADMIN-RECHECK-01), 未給或 null 者不再驗
+    let syncAndReplaceTabs = async (userId, inp, keyTable, optSrv = {}) => {
+
+        //recheck
+        let recheck = get(optSrv, 'recheck', null)
 
         //序列化同表之並行匯入／後台整表寫入: 防 lost update (同 keyTable 序列化, 不同表並行); 與後台整表寫入(procCore.updateTabItems)共用同一個鎖管理器(w-serv-orm 實例之 withTabLocks, R-LOCK-CORE-01);
         //有改名或刪除而須改寫引用端時, 於內層依階層再取引用端表之鎖(R-REF-CASCADE-01、R-WRITE-LOCK-02). 外部匯入為不帶基準之寫入(以外部為主, 原則 5): 取表鎖但不比對基準
         return await withTabLocks(lockTabs, [keyTable], async () => {
+
+            //recheck, 呼叫者之等級判定早於取鎖: 取得本表鎖後先再驗, 先於一切檢查與讀取; 等鎖期間被降權、停用或刪除者回 userNotAdmin, 零寫入
+            if (recheck !== null) {
+                await recheck()
+            }
 
             let logError = (msg, extra = {}) => srLog.error({ event: 'syncAndReplaceTabs-error', msg, keyTable, ...extra })
 
@@ -134,6 +143,12 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             let kSrc = rowsIn.findIndex((v) => !isSrcKey(v.srcKey))
             if (kSrc >= 0) {
                 logError('srcKeyInvalid', { from: fromLog, row: kSrc, field: 'srcKey' })
+                return Promise.reject(`srcKeyInvalid`)
+            }
+            //users 之 srcKey(外部之使用者識別)不得為系統服務用途專用之 id(R-APP-ID-01): 該類 id 不代表使用者, 與後台存檔之主鍵同一判準(adminCheck.isSystemAppId); 整批拒收、零寫入
+            let kSrcApp = (keyTable === 'users') ? rowsIn.findIndex((v) => isSystemAppId(v.srcKey)) : -1
+            if (kSrcApp >= 0) {
+                logError('srcKeyInvalid', { reason: 'srcKeyReserved', from: fromLog, row: kSrcApp, field: 'srcKey' })
                 return Promise.reject(`srcKeyInvalid`)
             }
             let kSrcDup = findDupIndex(rowsIn, 'srcKey')
@@ -425,7 +440,7 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
             //有改名或刪除: 再取引用端表之鎖, 讀取引用端、規劃、預檢後寫入
             if (kind !== null && (kind.renames.length > 0 || kind.delNames.length > 0)) {
                 let holder = REF_OF[keyTable].holder
-                return await withTabLocks(lockTabs, [holder], async () => {
+                return await withWriteLock(lockTabs, { keyTable, holder, recheck }, async () => {
                     let holdersOld = null
                     try {
                         holdersOld = await woItems[holder].select()
@@ -443,10 +458,10 @@ function syncCore({ woItems, procOrm, lockTabs, srLog, mappingBy = 'id', cascade
                         return Promise.reject(key)
                     }
                     return await doWrite(plan, holdersOld)
-                }, [keyTable])
+                })
             }
 
-            return await doWrite(null, [])
+            return await withWriteLock(lockTabs, { keyTable, holder: null, recheck }, () => doWrite(null, []))
 
         })
     }

@@ -1,21 +1,21 @@
 //權限後台與資料通道只限系統管理者(perm-run01; 使用者 2026-10-24 裁示「系統管理者才能讀寫 4 表, 一般使用者是沒法進權限後台的, 故只能用 token 查自己權限樹」; 真後端)。
-//規格: C:\opensrcOper\dspec\使用者身分驗證原則.md 二.4(函數層級須另檢查角色, 不得只靠部署方之授權設定); 規則帳本 R-ADMIN-ONLY-01(sgud/rule/rulebook_security.md)。
+//規格: <主控根>/dspec/使用者身分驗證原則.md 二.4(函數層級須另檢查角色, 不得只靠部署方之授權設定); 規則帳本 R-ADMIN-ONLY-01(sgud/rule/rulebook_security.md)。
 //
 //定義: 系統管理者＝perm users 表中 isAdmin='y' 且 isActive='y' 之列(perm 以自身表為權威, 不採 token 宣稱值); 一般使用者＝isAdmin='n' 者。
 //角色軸: A 系統管理者(sys)、M 一般使用者(TOKEN_MEMBER: perm 列 isAdmin n 且啟用, srv.mjs 之 verifyClientUser 放行 → 「部署方放行」)、M+ 一般使用者被升為系統管理者(perm 為權威)、
 //        D 停用之系統管理者(TOKEN_ADMIN2, isAdmin y 但 isActive n)、P 部署方放行之一般使用者(TOKEN_PETER; perm-run01 本輪 P-7 起 srv.mjs 之 verifyClientUser 不再以 isAdmin 否決)、
-//        X 不在 perm 且 isApp 未轉傳(TOKEN_NOFLAG; 原 TOKEN_APP, 現屬系統服務用途, 見 api-callerMatrix)、B 無效 token。
+//        X 應用系統金鑰之身分而 isApp 未轉傳(TOKEN_NOFLAG; 等級不符, 見 R-APP-ID-01)、B 無效 token。
 //入口軸: 資料通道 RPC(唯讀 getWebInfor／getStaEvent／getStaEventTable、寫入 updateXxx ×4)、表 select ×4、系統函數([sys:getFuncList]／[sys:getTableTags])、
 //        上傳下載入口(/api/ulctr、slc、dwgfn、dwgf、dw)、本體 __sysToken__(執行身分)、/api/getUserByToken(後台登入檢查)、/api/getPerm(查本人權限樹, 一般使用者照常開放)。
 //[A] 連線閘: 一般使用者(部署方放行)經任何入口皆被拒(傳輸層 permission denied)、回應不含資料、記 srLog verifyConn-error msg userNotAdmin(不含 token); 系統管理者照常。
 //[B] 執行身分: 標頭 token 為系統管理者、本體 __sysToken__ 為一般使用者 → reject userNotAdmin、函數不執行(零寫入、零資料)、記 srLog getUserIdByToken-error。
 //[C] /api/getUserByToken: 一般使用者(部署方放行) → {state:'error', msg:'userNotAdmin'}; 系統管理者照常; 部署方拒絕者仍為 userNoPermission(不改既有鍵)。
 //[D] /api/getPerm 與應用路由不變: 一般使用者取得本人權限樹(與同授權之既有使用者 getPermUserInfor 結果一致)、非本人不可查。
-//跑法(需測試鎖): node C:/opensrcOper/tools/quiet-run.mjs --name tadmin --lock --timeout 1800 -- npx mocha test/api-adminOnly.test.mjs --timeout 300000
+//跑法(需測試鎖): node <主控根>/tools/quiet-run.mjs --name tadmin --lock --timeout 1800 -- npx mocha test/api-adminOnly.test.mjs --timeout 300000
 import assert from 'assert'
 import { assertPristineSeed } from './tools/baseSeed.mjs'
 import {
-    startApi, apiBaseUrl, TOKEN_ADMIN, TOKEN_ADMIN2, TOKEN_MEMBER, TOKEN_PETER, TOKEN_APP, TOKEN_NOFLAG, TOKEN_DENY, TOKEN_BAD, TOKEN_MUTATE, TOKEN_SLOW, urlGetPerm, urlGetPermUserInfor,
+    startApi, apiBaseUrl, TOKEN_ADMIN, TOKEN_ADMIN2, TOKEN_MEMBER, TOKEN_PETER, TOKEN_APP, TOKEN_NOFLAG, TOKEN_SSO_ADMIN, TOKEN_DENY, TOKEN_BAD, TOKEN_MUTATE, TOKEN_SLOW, urlGetPerm, urlGetPermUserInfor,
     callRpc, readTables, selectAllRows, purgeExternalRows, markSrLog, readSrLogSince,
 } from './tools/api-setup.mjs'
 import { restartBackend } from './tools/e2e-setup.mjs'
@@ -178,7 +178,7 @@ describe('api-adminOnly (權限後台與資料通道只限系統管理者, perm-
 
         it('AO-A4 其餘角色皆拒(部署方拒絕者 P、不在 perm 者 X、無效 token B)且不含資料: 對照 M 同為 permission denied', async function() {
             await addMember()
-            for (let [label, tk] of [['P peter', TOKEN_PETER], ['X 不在 perm〔isApp 未轉傳〕', TOKEN_NOFLAG], ['B bad', TOKEN_BAD]]) {
+            for (let [label, tk] of [['P peter', TOKEN_PETER], ['X 應用系統金鑰〔isApp 未轉傳〕', TOKEN_NOFLAG], ['B bad', TOKEN_BAD]]) {
                 let r = await callRpc('users.select', [], tk)
                 A.equal(r.ok, false, label)
                 A.equal(r.msg, 'permission denied', label)
@@ -298,12 +298,13 @@ describe('api-adminOnly (權限後台與資料通道只限系統管理者, perm-
             A.equal(r2.msg, 'userNotAdmin')
         })
 
-        it('AO-C3 其餘角色之既有錯誤鍵不變: 部署方拒絕者 userNoPermission、不在 perm 者 cannotGetUserFromPerm、無效 token cannotFindUserFromToken、停用之系統管理者 cannotGetUserFromPerm', async function() {
+        it('AO-C3 其餘角色之錯誤鍵: 部署方拒絕者 userNoPermission、不在 perm 者 cannotGetUserFromPerm、應用系統金鑰之身分而等級不符者 userNotAdmin、無效 token cannotFindUserFromToken、停用之系統管理者 cannotGetUserFromPerm', async function() {
             await addUsers([userRow('id-for-admin2', 'admin2', 'y', 'n', '{}'), userRow('id-for-deny', 'deny', 'y', 'y', '{}')])
             //perm-run01 本輪(P-7): srv.mjs 之 verifyClientUser 不再以 isAdmin 否決, peter 通過部署方後由本套件以 userNotAdmin 拒絕; 「部署方拒絕」改以非角色因素否決之 TOKEN_DENY 代表
             A.equal((await getUserByTokenApi(TOKEN_PETER)).msg, 'userNotAdmin')
             A.equal((await getUserByTokenApi(TOKEN_DENY)).msg, 'userNoPermission')
-            A.equal((await getUserByTokenApi(TOKEN_NOFLAG)).msg, 'cannotGetUserFromPerm') //isApp 未轉傳(視同非應用系統): 不在 perm 表一律被拒; 轉傳 isApp 之系統服務用途見 api-callerMatrix
+            A.equal((await getUserByTokenApi(TOKEN_SSO_ADMIN)).msg, 'cannotGetUserFromPerm') //非應用系統金鑰之身分, 不在 perm 表
+            A.equal((await getUserByTokenApi(TOKEN_NOFLAG)).msg, 'userNotAdmin') //應用系統金鑰之身分(id 以 app: 開頭)不查使用者表, isApp 未轉傳者等級不符(R-APP-ID-01)
             A.equal((await getUserByTokenApi(TOKEN_BAD)).msg, 'cannotFindUserFromToken')
             A.equal((await getUserByTokenApi(TOKEN_ADMIN2)).msg, 'cannotGetUserFromPerm')
         })

@@ -18,41 +18,66 @@ function isAdminRow(row) {
 
 
 /**
- * 系統服務用途之外部 id 前綴: 上游(w-web-sso)對系統服務用途(應用系統金鑰本身, 不綁使用者)反查回 id 恆為 'app:<金鑰主鍵>', 且 sso 拒收以此前綴開頭之使用者主鍵(保留前綴),
- * 故以此前綴開頭之 id 不可能是一般使用者(perm-run02②; 使用者用途綁定之 sso 系統管理者其 id 是該使用者之主鍵, 不以此前綴開頭).
+ * 系統服務用途之外部 id 前綴: 上游(w-web-sso)對系統服務用途(應用系統金鑰本身, 不綁使用者)反查回 id 恆為 'app:<金鑰主鍵>', 且 sso 拒收以此前綴開頭之使用者主鍵(保留前綴);
+ * 本套件之 users 表亦不收以此前綴開頭之主鍵(R-APP-ID-01), 故以此前綴開頭之 id 不代表使用者(使用者用途綁定之使用者其 id 是該使用者之主鍵, 不以此前綴開頭).
  * 判準單一擁有者: 此前綴只在本檔定義與比對.
  */
 const SYSTEM_APP_ID_PREFIX = 'app:'
 
 
 /**
- * 外部反查結果是否為「應用系統 token・系統服務用途」之身分(R-APP-TOKEN-01; dspec/使用者身分驗證原則.md 二之一第 3 點)
+ * 是否為系統服務用途專用之 id(以 'app:' 開頭之字串; 區分大小寫、不 trim)
  *
- * 判準單一擁有者: 部署方之 getUserByToken 回傳之外部使用者物件, 須同時: id 為以 'app:' 開頭之字串(SYSTEM_APP_ID_PREFIX)、isApp 為 'y'、isAdmin 為 'y'(自有屬性、嚴格相等, 其餘值一律視為否; 前綴比對區分大小寫、不 trim).
- * 本函數只回答「外部宣稱」之形狀, 不是授權: 呼叫端另須確認該身分不在 perm users 表(任何 isActive 之列皆算在表中, 在表者以該列為準, 見 keyCheck.countLoginRows),
- * 且仍須經部署方 verifyAppUser.
- * 用於後台登入檢查、資料通道與 requireAdmin(系統服務用途); 應用系統路由(getPermUserInfor、syncAndReplaceTabs)不用本判準, 對不在表者改用較寬之 isExtAdminUser(相容).
- * 使用者用途之應用系統 token(以 userId 綁定使用者)其反查回所綁使用者之實際資料(isApp 為 'y'、isAdmin 依該使用者、id 為該使用者之主鍵而非 'app:' 開頭): 所綁使用者在 perm users 表者以 perm 列判定;
- * 不在表者(如只存在於 sso 之系統管理者)不是系統服務用途, 於後台與資料通道被拒, 與其自身使用者 token 相同.
+ * 兩用: 認定身分種類(isSystemApp), 以及 users 表寫入前拒收此類主鍵與登入識別(keyCheck.checkUsersWrite、syncCore; R-APP-ID-01).
  *
- * @param {*} user 輸入部署方 getUserByToken 回傳之外部使用者物件(任何值)
- * @returns {Boolean} 回傳是否為系統服務用途之應用系統身分(外部宣稱)
+ * @param {*} id 輸入 id(任何值)
+ * @returns {Boolean} 回傳是否為系統服務用途專用之 id
  */
-function isSystemAppUser(user) {
-    if (user === null || typeof user !== 'object' || Array.isArray(user)) {
-        return false
-    }
-    let has = (k) => Object.hasOwn(user, k)
-    return has('id') && typeof user.id === 'string' && user.id.startsWith(SYSTEM_APP_ID_PREFIX) && has('isApp') && user.isApp === 'y' && has('isAdmin') && user.isAdmin === 'y'
+function isSystemAppId(id) {
+    return typeof id === 'string' && id.startsWith(SYSTEM_APP_ID_PREFIX)
 }
 
 
 /**
- * 外部反查結果是否宣稱為系統管理者(僅供應用系統路由對「不在 perm users 表」之呼叫者做相容認定; perm-run02①, 原則二.8 改版預設相容)
+ * 外部反查結果之身分種類是否為「應用系統 token・系統服務用途」(R-APP-TOKEN-01; 跨套件原則〈使用者身分驗證原則〉二之二)
+ *
+ * 種類先於一切認定, 且只看自有屬性 id 是否以 'app:' 開頭: 為真者代表外部應用系統本身, 各入口一律不查 perm users 表(任何欄位), 等級只看反查結果, 不因使用者表之內容而異;
+ * 等級不足者拒絕, 不得改走使用者流程. 不看 isApp、isAdmin(那是等級, 見 isSystemAppUser、isExtAdminUser), 亦不看 email、name.
+ *
+ * @param {*} user 輸入部署方 getUserByToken 回傳之外部使用者物件(任何值)
+ * @returns {Boolean} 回傳是否為系統服務用途
+ */
+function isSystemApp(user) {
+    if (user === null || typeof user !== 'object' || Array.isArray(user)) {
+        return false
+    }
+    return Object.hasOwn(user, 'id') && isSystemAppId(user.id)
+}
+
+
+/**
+ * 系統服務用途是否具後台登入檢查與資料通道之等級(R-APP-TOKEN-01; 跨套件原則〈使用者身分驗證原則〉二之一第 3 點、二之二)
+ *
+ * 判準單一擁有者: 種類為系統服務用途(isSystemApp), 且 isApp 為 'y'、isAdmin 為 'y'(自有屬性、嚴格相等, 其餘值一律視為否).
+ * 本函數只回答「外部宣稱」, 不是授權: 仍須經部署方 verifyAppUser. 不看 perm users 表: 表中有無同 id、同 email、同 name 之列皆不影響.
+ * 應用系統路由(getPermUserInfor、syncAndReplaceTabs)不用本判準, 改用只看 isAdmin 之 isExtAdminUser(相容).
+ * 使用者用途之應用系統 token(以 userId 綁定使用者)其反查回所綁使用者之實際資料(isApp 為 'y'、id 為該使用者之主鍵而非 'app:' 開頭): 在 perm users 表者以 perm 列判定;
+ * 不在表者(如只存在於 sso 之系統管理者)於後台與資料通道被拒, 與其自身使用者 token 相同.
+ *
+ * @param {*} user 輸入部署方 getUserByToken 回傳之外部使用者物件(任何值)
+ * @returns {Boolean} 回傳系統服務用途是否具後台與資料通道之等級(外部宣稱)
+ */
+function isSystemAppUser(user) {
+    return isSystemApp(user) && Object.hasOwn(user, 'isApp') && user.isApp === 'y' && Object.hasOwn(user, 'isAdmin') && user.isAdmin === 'y'
+}
+
+
+/**
+ * 外部反查結果是否宣稱為系統管理者(僅供應用系統路由對系統服務用途, 以及不在 perm users 表之其他呼叫者認定等級; perm-run02①, 原則二.8 改版預設相容)
  *
  * 判準單一擁有者: 只看自有屬性 isAdmin 是否嚴格等於 'y'; 不要求 isApp(舊版 sso 之應用系統身分即 isAdmin='y', 未轉傳 isApp 之既有部署升版後不中斷)、不要求 'app:' 前綴, 等級判準本身也不檢查 id 形狀
  * (id 是否為非空字串: /syncAndReplaceTabs 另要求才可作稽核欄; /api/getPermUserInfor 不使用呼叫者 id, 維持 1.1.15 行為, 契約上 getUserByToken 本就須提供 id).
- * 只用於 /api/getPermUserInfor、/syncAndReplaceTabs 且呼叫者不在 perm users 表時; 在表者一律以 perm 列(isAdminRow)為準; 後台登入檢查、資料通道、requireAdmin 不得使用本函數(那些入口用 isSystemAppUser 之嚴格認定).
+ * 只用於 /api/getPermUserInfor、/syncAndReplaceTabs; 非系統服務用途而在 perm users 表者一律以 perm 列(isAdminRow)為準; 後台登入檢查、資料通道、requireAdmin 不得使用本函數(那些入口用 isSystemAppUser 之嚴格認定).
  * 部署方 verifyAppUser 照舊套用(只能再收緊).
  *
  * @param {*} user 輸入部署方 getUserByToken 回傳之外部使用者物件(任何值)
@@ -66,5 +91,5 @@ function isExtAdminUser(user) {
 }
 
 
-export { isAdminRow, isSystemAppUser, isExtAdminUser }
+export { isAdminRow, isSystemAppId, isSystemApp, isSystemAppUser, isExtAdminUser }
 export default isAdminRow

@@ -42,6 +42,7 @@
 | `api-baseline`(perm-run01 新) | `appAbSync` | `purgeExternalRows`(`froms:[F_SYNC]`; 全表以 `keepIds` 保留種子列)後依「targets → pemis → grups → users」以系統管理者寫入還原四表(同 `api-refCascade` 之 `restoreAll`; 不用 `restoreTables`——其次序 users→grups→pemis 在群組改名連帶之後會使 grups 改回原名被 `renameCascadeNameInUse` 拒收) | 新增(2026-10-23) |
 | `e2e-concurrent-edit`(perm-run01 新) | `appCeX` | `createIsolation`(含本檔對 targets 表之擷取／還原: 共用快照只含 users／grups／pemis, 見 R-E2E-ISO-01) | 新增(2026-10-23) |
 
+  自起後端而資料庫為本檔專屬者(不 import `api-setup`, 以 `be.stop()` 刪除整個資料夾)不在上表, 登記於 `unit-e2e-lifecycle` 之 `ISOLATED_OWN_DB`: `api-accessRoute`、`api-editModeSave`、`api-adminRecheck`、`api-appIdentity`、`api-injectReturn`(後三者 2027-01-01 增).
   其餘 `reseed` 站點: `api-verifyConn-auth` after(還原 admin `isActive`, 不建立多餘列, upsert 足夠)——不涉外部列。
 - **盤點指令(可重跑; 期望為 2026-10-22 run09 實測)**:
   ```

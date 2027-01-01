@@ -263,6 +263,7 @@
 import { mdiGamepadCircle, mdiStackOverflow, mdiAccountGroupOutline, mdiBallotRecountOutline, mdiCloudUploadOutline, mdiTrashCanOutline, mdiTableHeadersEye, mdiPlus, mdiPencilOutline, mdiContentCopy, mdiLock } from '@mdi/js/mdi.js'
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
+import map from 'lodash-es/map.js'
 import size from 'lodash-es/size.js'
 import filter from 'lodash-es/filter.js'
 import sortBy from 'lodash-es/sortBy.js'
@@ -271,6 +272,7 @@ import haskey from 'wsemi/src/haskey.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import arrPull from 'wsemi/src/arrPull.mjs'
+import ltdtpull from 'wsemi/src/ltdtpull.mjs'
 import reuseDeletedIds from '../plugins/reuseDeletedIds.mjs'
 import { getSavePreview } from '../js/getCascadePreview.mjs'
 import { getAddImpact, getAddConfirmText } from '../js/getAddImpact.mjs'
@@ -377,6 +379,8 @@ export default {
         this.syncMark = { refs: null, editable: undefined, dirty: false, baseline: [], tick: 0 }
         //saveMark(非響應式, 同 syncMark 之理由): saving 為「自己之存檔請求進行中」(送出前設真, 回應〔成功或失敗〕一到歸零)——此期間伺服端寫入所致之推播若先於回應抵達, 不是他人更新(planDraftSync 回 'keepQuiet': 保留草稿但不顯示過期橫幅; run12)
         this.saveMark = { saving: false }
+        //isTableGiven(非響應式, 同 syncMark 之理由): 是否已給過表格設定(見 genOpt)
+        this.isTableGiven = false
     },
     mounted: function() {
         // console.log('mounted')
@@ -726,7 +730,10 @@ export default {
 
             //opt
             let opt = null
-            if (size(items) > 0) {
+            if (size(items) > 0 || vo.isTableGiven) { //已給過表格設定而資料變為 0 列者須給空列: 給 null 時表格不更新, 舊列殘留於畫面
+
+                //isTableGiven
+                vo.isTableGiven = true
 
                 //ks
                 let ks = vo.tabKeys
@@ -1011,18 +1018,9 @@ export default {
             //cloneDeep
             rows = cloneDeep(rows)
 
-            //filter
-            each(itemsDel, (v) => {
-                // console.log('v', v)
-                let id = get(v, 'data.id', '')
-                if (!isestr(id)) {
-                    console.log(`invalid id`)
-                    return true //跳出換下一個
-                }
-                rows = filter(rows, (vv) => {
-                    return vv.id !== id
-                })
-            })
+            //ltdtpull, 無字串主鍵之勾選項先濾除(其要求各列皆有有效主鍵, 否則拋錯)
+            let rowsDel = filter(map(itemsDel, (v) => ({ id: get(v, 'data.id', '') })), (v) => isestr(v.id))
+            rows = ltdtpull(rows, rowsDel, 'id')
 
             //clear
             vo.itemsCheck = []

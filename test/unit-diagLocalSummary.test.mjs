@@ -253,7 +253,7 @@ describe('unit-diagLocalSummary-static (本地摘要函數之盤點: 單一實�
             'server/wrapInjected.mjs': '注入函數失敗時 srLog 之 upstreamType／upstreamName 欄位(describeUpstream; 持久日誌之結構化欄位, 與 w-web-sso K／W 契約同步點; 非 console)',
             'src/fetchJson.mjs': 'SDK(getPerm／getPermUserInfor／perm.conn／provideTabs)reject 物件之 message 字串 `<名稱>[ <代碼>]`(errDesc; 對外 reject 契約, unit-sdk-tokenSafety SDK-005 釘住; 非 console)',
         }
-        let re = /\bget\(\s*\w*[eE]rr\w*\s*,\s*['"`](?:name|cause\.code|code)['"`]|\b\w*[eE]rr(?:or)?\w*\.name\b|\.constructor\.name\b|Object\.prototype\.toString\.call\(/
+        let re = /\b(?:get|readErr)\(\s*\w*[eE]rr\w*\s*,\s*['"`](?:name|cause\.code|code)['"`]|\b\w*[eE]rr(?:or)?\w*\.name\b|\.constructor\.name\b|Object\.prototype\.toString\.call\(/
         let got = new Set()
         for (let fp of listFiles()) {
             if (sourceLines(fp, 'code').some((l) => re.test(l.text))) {

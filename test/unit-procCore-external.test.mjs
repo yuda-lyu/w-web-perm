@@ -1534,7 +1534,7 @@ describe('unit-procCore-external (外部列保護與過期快照基準之伺服�
             //故以下原「checkBaseline( 位置」之釘住, 一律改釘 guardWrite 的 read:／baseline:／write: 三鍵之相對位置(baseline 在 read 之後、write 之前即在 write 內一切檢查之前); 原意不變.
             //站點正規式(本區共用): 位置以 body.search 取字元索引, 註解已由 readCode 剝除
             const RE_GUARD = /\bguardWrite\(\{\s*tables:\s*\[keyTable\]/
-            const RE_READ = /\bread:\s*\(\)\s*=>\s*woItems\[keyTable\]\.select\(\)/
+            const RE_READ = /\bread:\s*\(\)\s*=>\s*readLocked\(keyTable, recheck\)/ //readLocked 先再驗操作者再新鮮讀取(R-ADMIN-RECHECK-01; 定義由 unit-procCore-baseline SITE-UB-001 釘住)
             const RE_BASE = /\bbaseline:\s*baseline === null \? undefined : baseline/
             const RE_WRITE = /\bwrite:\s*async \(ltdtOld\)\s*=>/
 
@@ -1618,7 +1618,7 @@ describe('unit-procCore-external (外部列保護與過期快照基準之伺服�
 
             //perm-run01: 原「withTabLocks(kmx, [keyTable] 之後」改為 guardWrite({ tables: [keyTable] 之後(w-serv-orm 於同一把表鎖內執行 read → 比對 → write); 基準格式驗證仍在取鎖與任何讀寫之前;
             //另釘引用端表鎖: 於 write 內以 withTabLocks(lockTabs, [holder], fn, [keyTable]) 依階層再取(held 帶本表鎖, 防反向／重入死鎖)
-            it('SITE-EX-005 守門與基準比對皆在表鎖內(guardWrite({ tables: [keyTable] 之 write 回呼與 baseline 比對); 基準格式驗證在取鎖與任何讀寫之前(lockSave( 與 guardWrite( 之前); 引用端表鎖於 write 內經 withTabLocks(lockTabs, [holder] 取得並帶 held [keyTable]', function() {
+            it('SITE-EX-005 守門與基準比對皆在表鎖內(guardWrite({ tables: [keyTable] 之 write 回呼與 baseline 比對); 基準格式驗證在取鎖與任何讀寫之前(lockSave( 與 guardWrite( 之前); 引用端表鎖(與再驗操作者所需之 users 表鎖)於 write 內經 withWriteLock 取得並帶 held [keyTable]', function() {
                 let iLock = at(RE_GUARD)
                 let iBase = at(RE_BASE)
                 let iWrite = at(RE_WRITE)
@@ -1631,9 +1631,9 @@ describe('unit-procCore-external (外部列保護與過期快照基準之伺服�
                 assert.strict.ok(iValid > 0 && iSave > 0 && iValid < iSave, 'isBaselineValid 須在 lockSave( 之前')
                 assert.strict.ok(iSave < iLock, 'lockSave( 占位須包在 guardWrite 表鎖之外層')
                 assert.strict.ok(iValid < at(/\.select\(\)/), 'isBaselineValid 須在第一個 select() 之前')
-                let iHolder = at(/\bwithTabLocks\(lockTabs,\s*\[holder\]/)
-                assert.strict.ok(iHolder > iWrite, '引用端表鎖須在 write 回呼內取得')
-                assert.strict.ok(/\bwithTabLocks\(lockTabs,\s*\[holder\],\s*async \(\) => \{[\s\S]*?\},\s*\[keyTable\]\)/.test(body), '引用端表鎖須帶 held [keyTable]')
+                let iHolder = at(/\bwithWriteLock\(lockTabs, \{ keyTable, holder, recheck \}, /)
+                assert.strict.ok(iHolder > iWrite && at(/\bwithWriteLock\(lockTabs, \{ keyTable, holder: null, recheck \}, /) > iWrite, '引用端表鎖與 users 表鎖須在 write 回呼內取得')
+                assert.strict.ok(/async function withWriteLock\(lockTabs, \{ keyTable, holder, recheck \}, fn\) \{[\s\S]*?\bwithTabLocks\(lockTabs,\s*ts,\s*async \(\) => \{[\s\S]*?\},\s*\[keyTable\]\)/.test(readCode('server/keyCheck.mjs')), '引用端表鎖須帶 held [keyTable]')
             })
 
             //SITE-EX-006 為 run07 修訂: 原無基準分支寫成 `else if (lockExternalRows && hasExternalDiff(...))`(接在 if (baseline !== null) 之後)為舊結構; 新結構: 基準與守門之後獨立一支 if (baseline === null && lockExternalRows && hasExternalDiff(...))
@@ -1671,7 +1671,7 @@ describe('unit-procCore-external (外部列保護與過期快照基準之伺服�
                 assert.strict.ok(m, '應能取得 updateUsers 函數本體')
                 let b = m[1]
                 assert.strict.ok(!/pc\.updateUsers\([^)]*optClient/.test(b), '不得把 optClient 傳入 pc.updateUsers')
-                assert.strict.ok(/pc\.updateUsers\(userId,\s*rows,\s*opt\)/.test(b))
+                assert.strict.ok(/pc\.updateUsers\(userId,\s*rows,\s*opt,\s*\{ recheck \}\)/.test(b), '再驗函數由第四參數(伺服端設定)傳入, 不混入 opt')
                 assert.strict.ok(/let opt = pickClientOpt\(optClient\)/.test(b), 'opt 須由 pickClientOpt(optClient) 取得(只採 baseline／returnRows)')
                 assert.strict.ok(/let pickKeysOnly = await requireEditable\(userId, 'updateUsers'\)[\s\S]*opt\.pickKeysOnly\s*=\s*pickKeysOnly/.test(b), 'pickKeysOnly 由伺服端之編輯模式設定決定(editMode.mjs)')
                 assert.strict.ok(b.indexOf('pickClientOpt(optClient)') < b.indexOf('opt.pickKeysOnly'), '先過濾用戶端 opt, 再由伺服端加 pickKeysOnly(順序反了則用戶端可蓋掉)')
@@ -1697,7 +1697,7 @@ describe('unit-procCore-external (外部列保護與過期快照基準之伺服�
                     let m = new RegExp(`${fn}:\\s*async\\s*\\(userId,\\s*rows,\\s*${p3}\\)\\s*=>\\s*\\{([\\s\\S]*?)\\n            \\},`).exec(seg)
                     assert.strict.ok(m, `${fn} 應能取得函數本體`)
                     let b = m[1]
-                    assert.strict.ok(b.trim().startsWith(`await requireAdmin(userId, '${fn}')`), `${fn} 之第一個敘述須為 await requireAdmin(userId, '${fn}')`)
+                    assert.strict.ok(b.trim().startsWith(`let recheck = await requireAdmin(userId, '${fn}')`), `${fn} 之第一個敘述須為 let recheck = await requireAdmin(userId, '${fn}')`)
                     assert.strict.equal(count(b, /\brequireAdmin\(/g), 1, `${fn} 內 requireAdmin( 恰一處`)
                     let iPc = b.indexOf(`pc.${fn}(`)
                     assert.strict.ok(iPc > b.indexOf('requireAdmin('), `${fn}: pc.${fn}( 須在 requireAdmin 之後`)
@@ -1706,12 +1706,13 @@ describe('unit-procCore-external (外部列保護與過期快照基準之伺服�
                 }
                 //kpFunExt 內除這四個外不得有其他改變狀態之函數未經 requireAdmin: requireAdmin( 於整檔恰 4 個呼叫站點 ＋ 1 個定義
                 assert.strict.equal(count(wcode, /\bawait requireAdmin\(/g), 4, 'WWebPerm.mjs 內 await requireAdmin( 恰 4 處(四個 updateXxx)')
-                let mDef = /let requireAdmin = async \(userId, funcName\) => \{([\s\S]*?)\n    \}\n/.exec(wcode)
-                assert.strict.ok(mDef, '應有 requireAdmin 定義')
+                let mDef = /let checkAdminRow = async \(userId, funcName, stage\) => \{([\s\S]*?)\n    \}\n/.exec(wcode)
+                assert.strict.ok(mDef, '應有 checkAdminRow 定義')
+                assert.strict.ok(/let requireAdmin = async \(userId, funcName\) => \{\s*if \(isSystemAppId\(userId\)\) \{\s*return null\s*\}\s*await checkAdminRow\(userId, funcName\)\s*return \(\) => checkAdminRow\(userId, funcName, 'locked'\)\s*\}/.test(wcode), 'requireAdmin: 系統服務用途不查表, 其餘經 checkAdminRow 並交回同一判準之再驗函數')
                 //perm-run01(R-ADMIN-ONLY-01): 角色判準改由單一擁有者 adminCheck.isAdminRow 承擔(isActive＝y 且 isAdmin＝y; unit-adminOnlySite AOS-001 驗其真值表), requireAdmin 經它判定並 reject userNotAdmin
-                //perm-run01 本輪(R-APP-TOKEN-01): requireAdmin 改為「在表者(不論 isActive)以該列 isAdminRow 為準, 不在表者須為 getUserIdByToken 登錄之系統服務用途 id」, 結果存 ok(結構改變, 判準仍經 isAdminRow、拒絕鍵仍 userNotAdmin; 行為面見 api-callerMatrix MX-D 與 unit-appToken AT-S5)
-                assert.strict.ok(/\(u !== null\) \? isAdminRow\(u\) : isSystemAppIdRecent\(userId\)/.test(mDef[1]) && /if \(!ok\) \{/.test(mDef[1]) && /Promise\.reject\('userNotAdmin'\)/.test(mDef[1]), 'requireAdmin 須以 isAdminRow 判定(不在表者以系統服務用途登錄)並 reject userNotAdmin')
-                assert.strict.ok(/catch \(err\) \{\s*ok = false\s*srLog\.warn\(\{ event: 'requireAdmin-read-fail', err: getDiagBriefErr\(err, LOG_ERR_OPT\), funcName, userId \}\)\s*\}/.test(mDef[1]), '讀取失敗須視同不符(fail-closed)並記下原因(只寫摘要)')
+                //R-APP-TOKEN-01、R-ADMIN-RECHECK-01: 以 app: 開頭之執行身分(系統服務用途)不查表; 其餘一律以該列 isAdminRow 為準, 列不存在即不符; 行為面見 api-callerMatrix MX-D、api-appIdentity、api-adminRecheck 與 unit-appToken AT-S5
+                assert.strict.ok(/let ok = false\s*try \{\s*ok = isAdminRow\(await getGenUserByKV\('id', userId, false\)\)/.test(mDef[1]) && /if \(!ok\) \{/.test(mDef[1]) && /Promise\.reject\('userNotAdmin'\)/.test(mDef[1]), 'checkAdminRow 須以 isAdminRow 判定並 reject userNotAdmin')
+                assert.strict.ok(/catch \(err\) \{\s*srLog\.warn\(\{ event: 'requireAdmin-read-fail', err: getDiagBriefErr\(err, LOG_ERR_OPT\), funcName, userId, stage \}\)[^\n]*\s*\}/.test(mDef[1]), '讀取失敗須視同不符(fail-closed: ok 維持 false)並記下原因(只寫摘要)')
             })
 
         })

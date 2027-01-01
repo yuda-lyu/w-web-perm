@@ -520,6 +520,40 @@ describe('unit-procCore-usersKey (後台整表寫入 users 之 email／對應鍵
             assert.strict.equal(r.key, 'saveRowFieldInvalid')
             assert.strict.equal(r.k, 0)
         })
+
+        //規則帳本 R-APP-ID-01: 使用者之主鍵不得以 'app:' 開頭(系統服務用途專用); 只檢查新增列, 庫內既有者不擋
+        it('UK-145 新增列之 id 以 app: 開頭 → saveRowFieldInvalid(idReserved, 欄位 id)並指出該列, 先於其餘檢查; 三種 mappingBy、啟用與停用皆同', function() {
+            for (let mode of ['id', 'email', 'name']) {
+                for (let isActive of ['y', 'n']) {
+                    for (let id of ['app:k1', 'app:']) {
+                        let rowsNew = [row('a', { email: '', name: '' }), row(id, { isActive })]
+                        assert.strict.deepEqual(checkUsersWrite(rowsNew, [], mode), { key: 'saveRowFieldInvalid', reason: 'idReserved', field: 'id', k: 1 }, `${mode}/${isActive}/${id}`)
+                        assert.strict.deepEqual(checkUsersWrite([row(id, { isActive }), row('b')], [], mode), { key: 'saveRowFieldInvalid', reason: 'idReserved', field: 'id', k: 0 }, `第一列: ${mode}/${isActive}/${id}`)
+                    }
+                }
+            }
+        })
+
+        it('UK-146 只認以 app: 開頭之字串: 大小寫不同、前有空白、在中間者, 以及非字串之 id 不受此限', function() {
+            for (let id of ['App:k1', 'APP:k1', ' app:k1', 'x-app:k1', 'app', 'app-k1']) {
+                assert.strict.equal(checkUsersWrite([row(id)], [], 'id'), null, id)
+            }
+            for (let id of [5, null, ['app:k1'], { a: 1 }]) {
+                let r = checkUsersWrite([{ ...row('a'), id }], [], 'id')
+                assert.strict.notEqual(r === null ? '' : r.reason, 'idReserved', String(JSON.stringify(id)))
+            }
+        })
+
+        it('UK-147 庫內既有之 app: 主鍵列: 原樣送回、改其他欄、刪除皆可存; 同一次存檔刪除該列並以同名稱同信箱新增一列者亦可存(README 所寫之改法)', function() {
+            let old = [row('app:k1'), row('b')]
+            for (let mode of ['id', 'email', 'name']) {
+                assert.strict.equal(checkUsersWrite([row('app:k1'), row('b')], old, mode), null, '原樣送回')
+                assert.strict.equal(checkUsersWrite([row('app:k1', { isActive: 'n', email: 'z@x.test' }), row('b')], old, mode), null, '改其他欄')
+                assert.strict.equal(checkUsersWrite([row('b')], old, mode), null, '刪除')
+                assert.strict.equal(checkUsersWrite([{ ...row('app:k1'), id: 'k1' }, row('b')], old, mode), null, '換主鍵')
+                assert.strict.deepEqual(checkUsersWrite([row('app:k1'), row('b'), row('app:k2')], old, mode), { key: 'saveRowFieldInvalid', reason: 'idReserved', field: 'id', k: 2 }, '另新增者仍擋')
+            }
+        })
     })
 
 
@@ -538,7 +572,8 @@ describe('unit-procCore-usersKey (後台整表寫入 users 之 email／對應鍵
             assert.strict.equal((code.match(/guardWrite\(\{/g) || []).length, 1, 'guardWrite 呼叫點恰一處(後台整表寫入之唯一取鎖／新鮮讀取入口)')
             let iGuard = code.indexOf('guardWrite({')
             let iTables = code.indexOf('tables: [keyTable]')
-            let iRead = code.indexOf('read: () => woItems[keyTable].select()')
+            assert.strict.ok(/let readLocked = async \(keyTable, recheck\) => \{\s*if \(recheck !== null\) \{\s*await recheck\(\)\s*\}\s*return await woItems\[keyTable\]\.select\(\)\s*\}/.test(code), 'readLocked: 先再驗操作者, 再新鮮讀取(R-ADMIN-RECHECK-01)')
+            let iRead = code.indexOf('read: () => readLocked(keyTable, recheck)')
             let iWrite = code.indexOf('write: async (ltdtOld)')
             let iCk = code.indexOf('checkUsersWrite(rows, ltdtOld, mappingBy)')
             let iOrm = code.indexOf('procOrm(userId, keyTable')
